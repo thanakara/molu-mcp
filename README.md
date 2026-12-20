@@ -21,8 +21,7 @@ molu speaks MCP `2026-07-28` and, for clients that still open with `initialize`,
 older versions back to `2024-11-05`. It picks the protocol per request and keeps no
 sessions.
 
-> **Status:** serving over **Streamable HTTP** and **WebSocket**. stdio support is next,
-> and WebSocket will be removed: it is not an MCP transport.
+> **Status:** serving over **Streamable HTTP**. stdio support is next.
 
 ## Quickstart
 
@@ -36,7 +35,6 @@ Then connect with the [MCP Inspector](https://github.com/modelcontextprotocol/in
 ```bash
 npx @modelcontextprotocol/inspector
 # Streamable HTTP → http://127.0.0.1:8000/mcp
-# WebSocket       → ws://127.0.0.1:8000/ws
 ```
 
 > [!WARNING]
@@ -121,7 +119,7 @@ function as an argument (`{+path}` may also contain `/`). Return `str` for text,
 | `runner`    | Runs functions off the event loop, or in a subprocess with a timeout     |
 | `server`    | Transport-agnostic MCP protocol: parsed message in, reply out            |
 | `transport` | Thin adapters that move bytes between the wire and `dispatch()`          |
-| `app`       | Starlette app mounting `/mcp` (HTTP) and `/ws` (WebSocket)               |
+| `app`       | Starlette app mounting `/mcp` (Streamable HTTP)                          |
 
 Transports contain no protocol logic. Adding one means writing a small adapter that
 calls `dispatch()`.
