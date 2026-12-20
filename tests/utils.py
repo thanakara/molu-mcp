@@ -2,13 +2,13 @@ import time
 
 import uvicorn
 
-from anvyl.app import app
+from molu.app import app
 
 
 def run_server(server_port: int) -> None:
-    """Start an anvyl_server on the given port, blocking until it is ready.
+    """Start an molu_server on the given port, blocking until it is ready.
 
-    This function is designed to run inside a subprocess spawned by the `anvyl_server`
+    This function is designed to run inside a subprocess spawned by the `molu_server`
     pytest fixture. It creates a uvicorn server instance explicitly, so we get a handle
     to the server object and can inspect its internal `started` flag.
     The `while not server.started` loop at the end acts as a secondary readiness guard:

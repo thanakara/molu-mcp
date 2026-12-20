@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 import pytest
 
-from anvyl import server, __version__
-from anvyl.registry import tool
+from molu import server, __version__
+from molu.registry import tool
 
 
 @pytest.fixture(autouse=True)
@@ -15,7 +15,7 @@ def mock_runner():
     not tool execution. Bypassing runner.run keeps tests fast, avoids pickling
     local functions defined inside tests, and isolates the unit under test cleanly"""
 
-    with patch("anvyl.server.runner.run", return_value="echo result") as mock:
+    with patch("molu.server.runner.run", return_value="echo result") as mock:
         yield mock
 
 
@@ -23,7 +23,7 @@ def mock_runner():
 def clean_registry():
     """Isolate registry state for each test"""
 
-    with patch("anvyl.registry._TOOL_REGISTRY", new={}):
+    with patch("molu.registry._TOOL_REGISTRY", new={}):
         yield
 
 
@@ -68,7 +68,7 @@ def test_initialize_returns_server_info():
     response = server.dispatch(message=_make_request(method="initialize"))
     info = response["result"]["serverInfo"]
 
-    assert info["name"] == "anvyl"
+    assert info["name"] == "molu"
     assert info["version"] == __version__  # nice to have on version bumps
 
 
@@ -180,13 +180,13 @@ def test_tools_call_echoes_request_id():
 
 
 def test_unknown_method_returns_error():
-    response = server.dispatch(_make_request("anvyl/doesNotExist"))
+    response = server.dispatch(_make_request("molu/doesNotExist"))
 
     assert "error" in response
     assert response["error"]["code"] == -32601
 
 
 def test_unknown_method_error_contains_method_name():
-    response = server.dispatch(_make_request("anvyl/unknownMethod"))
+    response = server.dispatch(_make_request("molu/unknownMethod"))
 
-    assert "anvyl/unknownMethod" in response["error"]["message"]
+    assert "molu/unknownMethod" in response["error"]["message"]

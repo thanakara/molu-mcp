@@ -5,14 +5,14 @@ from unittest import mock
 
 import pytest
 
-from anvyl import registry
-from anvyl.registry import ToolEntry, tool
+from molu import registry
+from molu.registry import ToolEntry, tool
 
 
 @pytest.fixture(autouse=True)
 def clean_registry():
     """Patch _registry to an empty dict for each test"""
-    with mock.patch("anvyl.registry._TOOL_REGISTRY", new={}):
+    with mock.patch("molu.registry._TOOL_REGISTRY", new={}):
         yield
 
 

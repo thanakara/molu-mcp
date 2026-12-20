@@ -1,10 +1,10 @@
 from starlette.routing import Route, WebSocketRoute
 from starlette.applications import Starlette
 
-import anvyl.tools  # noqa: F401 — trigger @tool
+import molu.tools  # noqa: F401 — trigger @tool
 
-from anvyl.transport.ws import mcp_ws
-from anvyl.transport.http import mcp
+from molu.transport.ws import mcp_ws
+from molu.transport.http import mcp
 
 app = Starlette(
     routes=[

@@ -8,7 +8,7 @@ from starlette import status
 from starlette.requests import Request
 from starlette.responses import JSONResponse, StreamingResponse
 
-from anvyl import server
+from molu import server
 
 logger = logging.getLogger(__name__)
 

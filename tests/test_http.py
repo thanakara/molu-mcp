@@ -12,7 +12,7 @@ import pytest
 from starlette import status
 from starlette.testclient import TestClient
 
-from anvyl.app import app
+from molu.app import app
 
 client = TestClient(app)
 
@@ -45,7 +45,7 @@ def test_initialize():
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["result"]["protocolVersion"] == "2025-03-26"
-    assert response.json()["result"]["serverInfo"]["name"] == "anvyl"
+    assert response.json()["result"]["serverInfo"]["name"] == "molu"
 
 
 @pytest.mark.enable_socket
@@ -78,7 +78,7 @@ def test_notifications_initialized():
 
 @pytest.mark.enable_socket
 def test_tools_list_contains_builtin_tools():
-    """tools/list exposes all built-in anvyl tools"""
+    """tools/list exposes all built-in molu tools"""
 
     response = client.post(_url(), json=_request("tools/list"))
 
@@ -114,7 +114,7 @@ def test_tools_list_tool_shape():
 def test_unknown_method_returns_error():
     """Unknown method returns HTTP_200_OK with JSON-RPC error -32601"""
 
-    response = client.post(_url(), json=_request("anvyl/doesNotExist"))
+    response = client.post(_url(), json=_request("molu/doesNotExist"))
 
     assert response.status_code == 200
     assert response.json()["error"]["code"] == -32601
@@ -122,9 +122,9 @@ def test_unknown_method_returns_error():
 
 @pytest.mark.enable_socket
 def test_unknown_method_error_contains_method_name():
-    response = client.post(_url(), json=_request("anvyl/doesNotExist"))
+    response = client.post(_url(), json=_request("molu/doesNotExist"))
 
-    assert "anvyl/doesNotExist" in response.json()["error"]["message"]
+    assert "molu/doesNotExist" in response.json()["error"]["message"]
 
 
 ###

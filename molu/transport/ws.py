@@ -5,7 +5,7 @@ from typing import Any
 
 from starlette.websockets import WebSocket
 
-from anvyl import server
+from molu import server
 
 logger = logging.getLogger(__name__)
 

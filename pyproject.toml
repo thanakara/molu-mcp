@@ -3,9 +3,9 @@ requires = ["pdm-backend"]
 build-backend = "pdm.backend"
 
 [project]
-name = "anvyl"
+name = "molu"
 version = "0.2.1"
-description = "custom MCP server — no SDK"
+description = "Minimal MCP server built from scratch, no SDK. Register tools with a decorator and serve on localhost."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

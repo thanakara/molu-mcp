@@ -29,16 +29,16 @@ def _request(method, params, id=1):
 
 
 # ![IMPORTANT]:
-# `socket_temp_enable` is a fixture, but the subprocess spawned by `anvyl_server`
+# `socket_temp_enable` is a fixture, but the subprocess spawned by `molu_server`
 # ignores it — `pytest-socket` patches only the TEST PROCESS, not child.
-# So `socket_temp_enable` should be applied BEFORE `anvyl_server` tries to connect.
-# The fix is ordering, since `anvyl_server` does socket probe.
+# So `socket_temp_enable` should be applied BEFORE `molu_server` tries to connect.
+# The fix is ordering, since `molu_server` does socket probe.
 
 ###
 
 
 @pytest.mark.slow
-def test_shell_runs_in_subprocess(socket_temp_enable, anvyl_server, server_port):
+def test_shell_runs_in_subprocess(socket_temp_enable, molu_server, server_port):
     """This makes sense against a real server — the full chain is:
     http->dispatch->runner._run_in_subprocess->Process->_worker->shell->result over sse
     """
@@ -49,7 +49,7 @@ def test_shell_runs_in_subprocess(socket_temp_enable, anvyl_server, server_port)
             "tools/call",
             params={
                 "name": "shell",
-                "arguments": {"command": "echo ANVYL"},
+                "arguments": {"command": "echo MOLU"},
             },
         ),
     )
@@ -60,12 +60,12 @@ def test_shell_runs_in_subprocess(socket_temp_enable, anvyl_server, server_port)
     content = payload["result"]["content"]
 
     assert content[0]["type"] == "text"
-    assert "ANVYL" in content[0]["text"]
+    assert "MOLU" in content[0]["text"]
 
 
 @pytest.mark.slow
 def test_isolated_tool_isolated_from_server(
-    socket_temp_enable, anvyl_server, server_port
+    socket_temp_enable, molu_server, server_port
 ):
     """Does a crashing tool bring donw the server?"""
 
@@ -92,7 +92,7 @@ def test_isolated_tool_isolated_from_server(
 
 @pytest.mark.skip
 @pytest.mark.slow
-def test_non_isolated_tool_runs_directly(socket_temp_enable, anvyl_server, server_port):
+def test_non_isolated_tool_runs_directly(socket_temp_enable, molu_server, server_port):
     """`readfile` runs directly (isolate=False) and returns file content.
 
     Verifies `runner._run`_direct is used for non-isolated tools —

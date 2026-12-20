@@ -5,7 +5,7 @@ import multiprocessing
 from typing import Any
 from collections.abc import Mapping
 
-from anvyl.registry import ToolFn, ToolEntry
+from molu.registry import ToolFn, ToolEntry
 
 type WorkerPayload = dict[str, Any]
 

@@ -8,7 +8,7 @@ import json
 
 from starlette.testclient import TestClient
 
-from anvyl.app import app
+from molu.app import app
 
 client = TestClient(app)
 
@@ -40,7 +40,7 @@ def test_ws_initialize(socket_temp_enable):
         response = ws.receive_json()
 
         assert response["result"]["protocolVersion"] == "2025-03-26"
-        assert response["result"]["serverInfo"]["name"] == "anvyl"
+        assert response["result"]["serverInfo"]["name"] == "molu"
 
 
 def test_ws_initialize_echoes_id(socket_temp_enable):
@@ -105,7 +105,7 @@ def test_ws_tools_list_tool_shape(socket_temp_enable):
 
 def test_ws_unknown_method_returns_error(socket_temp_enable):
     with client.websocket_connect("/ws") as ws:
-        ws.send_text(_request("anvyl/doesNotExist"))
+        ws.send_text(_request("molu/doesNotExist"))
         response = ws.receive_json()
 
         assert "error" in response

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from anvyl.registry import tool
+from molu.registry import tool
 
 
 @tool(

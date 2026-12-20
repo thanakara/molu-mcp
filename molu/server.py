@@ -1,7 +1,7 @@
 from typing import Any
 from collections.abc import Mapping
 
-from anvyl import runner, registry, __version__
+from molu import runner, registry, __version__
 
 type JsonRpcId = str | int | None
 
@@ -35,7 +35,7 @@ def _handle_initialize(id: JsonRpcId) -> dict[str, Any]:
         id=id,
         result={
             "protocolVersion": "2025-03-26",  # NOTE: Streamable HTTP
-            "serverInfo": {"name": "anvyl", "version": __version__},
+            "serverInfo": {"name": "molu", "version": __version__},
             "capabilities": {"tools": {}},
         },
     )

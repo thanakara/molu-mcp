@@ -4,7 +4,7 @@ import multiprocessing
 
 import uvicorn
 
-from anvyl.logging import setup_logging
+from molu.logging import setup_logging
 
 if __name__ == "__main__":
     setup_logging()
@@ -12,7 +12,7 @@ if __name__ == "__main__":
         "spawn"
     )  # ensure subprocesses start clean on all platforms
     uvicorn.run(
-        "anvyl.app:app",
+        "molu.app:app",
         host="0.0.0.0",
         port=8000,
         reload=False,

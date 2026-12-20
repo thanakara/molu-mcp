@@ -17,7 +17,7 @@ def server_port() -> int:
     Opens a temporary socket and binds it to port 0, which tells the OS
     to assign any available port. We immediately read back the assigned port
     number and return it. The socket is closed as soon as the `with` block exits
-    so uvicorn can bind to it moments later in the `anvyl_server` fixture"""
+    so uvicorn can bind to it moments later in the `molu_server` fixture"""
 
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))  # cool trick for finding a free port
@@ -26,8 +26,8 @@ def server_port() -> int:
 
 
 @pytest.fixture
-def anvyl_server(server_port: int) -> Generator[None, None, None]:
-    """Spin up a real anvyl_server in a subprocess for integration tests.
+def molu_server(server_port: int) -> Generator[None, None, None]:
+    """Spin up a real molu_server in a subprocess for integration tests.
 
     Spawns a child process running `run_server()` on the port provided
     by the `server_port` fixture, then probes it with a raw TCP socket
@@ -79,7 +79,7 @@ def socket_temp_enable():
 
     pytest-socket disables all network access by default, which is the right default
     -- unit tests should never hit the network. This fixture lifts that restriction
-    just enough for integration tests that talk to the local `anvyl_server`:
+    just enough for integration tests that talk to the local `molu_server`:
     it re-enables sockets but restricts them to 127.0.0.1 and localhost only, so tests
     still cannot reach the internet.
 
