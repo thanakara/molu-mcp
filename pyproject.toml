@@ -9,6 +9,7 @@ description = "Minimal MCP server built from scratch, no SDK. Register tools wit
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "anyio>=4.14.2",
     "httpx>=0.28.1",
     "starlette>=1.4.1",
     "uvicorn>=0.52.1",

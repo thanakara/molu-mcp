@@ -9,15 +9,20 @@
 <p align="center">
   <a href="https://github.com/thanakara/molu-mcp/actions/workflows/ci.yml"><img src="https://github.com/thanakara/molu-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/python-3.12%20%7C%203.13-blue" alt="Python 3.12 | 3.13">
-  <img src="https://img.shields.io/badge/MCP-2025--03--26-lightgrey" alt="MCP 2025-03-26">
+  <img src="https://img.shields.io/badge/MCP-2026--07--28%20%7C%202025--11--25-lightgrey" alt="MCP 2026-07-28 | 2025-11-25">
 </p>
 
 ---
 
-Clone it, register your own tools with a decorator, and serve them on localhost.
+Clone it, register your own tools, resources and prompts with decorators, and serve
+them on localhost.
 
-> **Status:** molu currently speaks MCP `2025-03-26` over **Streamable HTTP** and **WebSocket**.
-> An upgrade to the current spec, `2026-07-28`, is in progress, together with resources and prompts.
+molu speaks MCP `2026-07-28` and, for clients that still open with `initialize`, the
+older versions back to `2024-11-05`. It picks the protocol per request and keeps no
+sessions.
+
+> **Status:** serving over **Streamable HTTP** and **WebSocket**. stdio support is next,
+> and WebSocket will be removed: it is not an MCP transport.
 
 ## Quickstart
 
@@ -63,6 +68,37 @@ Return a dict, `TypedDict`, dataclass or other non-`str` type to get structured 
 with an `outputSchema`. Use `@tool(isolate=True)` to run each call in its own subprocess
 with a timeout, so a hang or crash can't take the server down.
 
+## Adding a resource or a prompt
+
+```python
+from pathlib import Path
+
+from molu import Message, prompt, resource
+
+
+@resource("config://app")
+def app_config() -> dict[str, str]:
+    """The app's configuration."""
+    return {"env": "dev"}
+
+
+@resource("notes://{name}")
+def note(name: str) -> str:
+    """A note by name."""
+    return Path(f"notes/{name}.md").read_text()
+
+
+@prompt
+def review(code: str, language: str = "python") -> list[Message]:
+    """Ask for a code review."""
+    return [Message("user", f"Review this {language} code:\n{code}")]
+```
+
+A resource with `{variables}` in its URI is a template: each variable is passed to the
+function as an argument (`{+path}` may also contain `/`). Return `str` for text,
+`bytes` for binary data, or anything JSON-compatible. A prompt returns a `str`, a
+`Message` or a list of them. Any of these functions may be `async def`.
+
 ## Built-in tools
 
 | Tool        | Description           | Isolated |
@@ -80,9 +116,10 @@ with a timeout, so a hang or crash can't take the server down.
 
 | Module      | Role                                                                     |
 | ----------- | ------------------------------------------------------------------------ |
-| `registry`  | `@tool` decorator; stores each tool's metadata and schema                |
-| `runner`    | Executes a tool, inline or in an isolated subprocess with a timeout      |
-| `server`    | Transport-agnostic JSON-RPC handling: parsed dict in, response dict out  |
+| `registry`  | `@tool`, `@resource`, `@prompt`; metadata and schemas from functions     |
+| `schema`    | Type hints and docstrings to JSON Schema                                 |
+| `runner`    | Runs functions off the event loop, or in a subprocess with a timeout     |
+| `server`    | Transport-agnostic MCP protocol: parsed message in, reply out            |
 | `transport` | Thin adapters that move bytes between the wire and `dispatch()`          |
 | `app`       | Starlette app mounting `/mcp` (HTTP) and `/ws` (WebSocket)               |
 

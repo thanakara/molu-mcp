@@ -13,7 +13,7 @@ import inspect
 from typing import Any, TypedDict, overload
 from dataclasses import field, dataclass
 from urllib.parse import unquote
-from collections.abc import Mapping, Callable
+from collections.abc import Callable
 
 from molu import schema, content
 from molu.schema import JsonSchema
@@ -43,9 +43,11 @@ def _base_dict(**fields: Any) -> dict[str, Any]:
     return {k: v for k, v in fields.items() if v not in (None, "")}
 
 
-def _check_sync(fn: Fn) -> None:
-    if inspect.iscoroutinefunction(fn):
-        raise TypeError(f"{fn.__name__}(): async functions are not supported yet")
+def _check_isolate(fn: Fn, isolate: bool) -> None:
+    if isolate and inspect.iscoroutinefunction(fn):
+        raise TypeError(
+            f"{fn.__name__}(): isolate=True needs a regular (non-async) function"
+        )
 
 
 ### Tools
@@ -126,8 +128,10 @@ class ResourceEntry:
             mimeType=self.mime_type,
         )
 
-    def read(self, uri: str, params: Mapping[str, str]) -> list[dict[str, Any]]:
-        return [content.resource_contents(uri, self.fn(**params), self.mime_type)]
+    def to_contents(self, uri: str, value: Any) -> list[dict[str, Any]]:
+        """Build resources/read `contents` from the function's return value."""
+
+        return [content.resource_contents(uri, value, self.mime_type)]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -193,8 +197,10 @@ class PromptEntry:
             arguments=self.arguments,
         )
 
-    def render(self, arguments: Mapping[str, str]) -> list[dict[str, Any]]:
-        return content.prompt_messages(self.fn(**arguments))
+    def to_messages(self, value: Any) -> list[dict[str, Any]]:
+        """Build prompts/get `messages` from the function's return value."""
+
+        return content.prompt_messages(value)
 
 
 def _prompt_arguments(fn: Fn) -> list[dict[str, Any]]:
@@ -253,7 +259,7 @@ def tool[F: Fn](
     """
 
     def register(fn: F) -> F:
-        _check_sync(fn)
+        _check_isolate(fn, isolate)
         tool_name = fn.__name__ if name is None else name
         if not _TOOL_NAME.match(tool_name):
             raise ValueError(
@@ -295,7 +301,6 @@ def resource[F: Fn](
     unless `mime_type` is given."""
 
     def register(fn: F) -> F:
-        _check_sync(fn)
         fields: dict[str, Any] = {
             "uri": uri,
             "name": fn.__name__ if name is None else name,
@@ -343,7 +348,6 @@ def prompt[F: Fn](
     strings. Return a `str` (one user message), a `Message`, or a list of them."""
 
     def register(fn: F) -> F:
-        _check_sync(fn)
         prompt_name = fn.__name__ if name is None else name
         entry = PromptEntry(
             name=prompt_name,

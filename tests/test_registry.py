@@ -175,11 +175,17 @@ def test_invalid_tool_name_raises(bad_name):
             return ""
 
 
-def test_async_functions_rejected_for_now():
-    with pytest.raises(TypeError, match="async"):
+def test_async_tool_registers_but_cannot_be_isolated():
+    @tool
+    async def later() -> str:
+        return ""
 
-        @tool
-        async def later() -> str:
+    assert registry.get_tool("later") is not None
+
+    with pytest.raises(TypeError, match="isolate=True"):
+
+        @tool(isolate=True)
+        async def isolated() -> str:
             return ""
 
 
@@ -215,7 +221,7 @@ def test_fixed_resource_infers_mime_type_and_reads():
     }
 
     found, params = registry.find_resource("config://app")
-    assert found.read("config://app", params) == [
+    assert found.to_contents("config://app", found.fn(**params)) == [
         {
             "uri": "config://app",
             "mimeType": "application/json",
@@ -230,7 +236,7 @@ def test_bytes_resource_is_base64_blob():
         return b"\x89PNG"
 
     found, params = registry.find_resource("data://logo")
-    [contents] = found.read("data://logo", params)
+    [contents] = found.to_contents("data://logo", found.fn(**params))
     assert contents == {
         "uri": "data://logo",
         "mimeType": "image/png",
@@ -250,7 +256,10 @@ def test_resource_template_matches_and_passes_variables():
 
     found, params = registry.find_resource("notes://work/2026/plan%20b.md")
     assert params == {"folder": "work", "path": "2026/plan b.md"}
-    assert found.read("notes://work/x", params)[0]["text"] == "work:2026/plan b.md"
+    assert (
+        found.to_contents("notes://work/x", found.fn(**params))[0]["text"]
+        == "work:2026/plan b.md"
+    )
 
     assert registry.find_resource("notes://work") is None
 
@@ -309,7 +318,7 @@ def test_prompt_arguments_from_signature():
             },
         ],
     }
-    assert entry.render({"code": "x = 1"}) == [
+    assert entry.to_messages(entry.fn(code="x = 1")) == [
         {
             "role": "user",
             "content": {"type": "text", "text": "Review this python code:\nx = 1"},
@@ -322,6 +331,6 @@ def test_prompt_can_return_a_conversation():
     def conversation() -> list[Message]:
         return [Message("user", "Hi"), Message("assistant", "Hello!")]
 
-    messages = registry.get_prompt("chat").render({})
+    messages = registry.get_prompt("chat").to_messages(conversation())
     assert [m["role"] for m in messages] == ["user", "assistant"]
     assert messages[1]["content"] == {"type": "text", "text": "Hello!"}

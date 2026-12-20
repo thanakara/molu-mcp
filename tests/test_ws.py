@@ -39,7 +39,7 @@ def test_ws_initialize(socket_temp_enable):
         ws.send_text(_request("initialize"))
         response = ws.receive_json()
 
-        assert response["result"]["protocolVersion"] == "2025-03-26"
+        assert response["result"]["protocolVersion"] == "2025-11-25"
         assert response["result"]["serverInfo"]["name"] == "molu"
 
 

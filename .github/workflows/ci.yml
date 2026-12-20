@@ -50,3 +50,43 @@ jobs:
         run: uv run pytest -m "not slow" --disable-socket --allow-unix-socket
       - name: Server tests (real uvicorn subprocess)
         run: uv run pytest -m slow --disable-socket --allow-unix-socket
+
+  inspector:
+    name: MCP Inspector smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MCP_URL: http://127.0.0.1:8000/mcp
+      INSPECTOR: "@modelcontextprotocol/inspector@2.20.0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: uv sync --locked
+      - name: Start molu
+        run: |
+          nohup uv run python -m uvicorn molu.app:app --host 127.0.0.1 --port 8000 > server.log 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -sf -o /dev/null "$MCP_URL" -H 'content-type: application/json' \
+              -d '{"jsonrpc":"2.0","id":1,"method":"ping"}' && exit 0
+            sleep 1
+          done
+          cat server.log
+          exit 1
+      - name: List and call with the Inspector CLI
+        run: |
+          inspect() { npx -y "$INSPECTOR" --cli "$MCP_URL" --transport http "$@"; }
+          inspect --method tools/list | tee tools.json
+          jq -e 'any(.tools[]; .name == "shell")' tools.json
+          inspect --method resources/list
+          inspect --method resources/templates/list
+          inspect --method prompts/list
+          inspect --method tools/call --tool-name shell --tool-arg command="echo hello" | tee call.json
+          jq -e '.content[0].text == "hello"' call.json
+      - name: Server log
+        if: always()
+        run: cat server.log

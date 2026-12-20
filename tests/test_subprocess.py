@@ -7,8 +7,6 @@ only manifests with a real server.
 NOTE: A pytest marker is appropriate here --.
 """
 
-import json
-
 import httpx
 import pytest
 
@@ -40,7 +38,7 @@ def _request(method, params, id=1):
 @pytest.mark.slow
 def test_shell_runs_in_subprocess(socket_temp_enable, molu_server, server_port):
     """This makes sense against a real server — the full chain is:
-    http->dispatch->runner._run_in_subprocess->Process->_worker->shell->result over sse
+    http->dispatch->runner._run_in_subprocess->Process->_worker->shell->JSON result
     """
 
     response = httpx.post(
@@ -55,8 +53,7 @@ def test_shell_runs_in_subprocess(socket_temp_enable, molu_server, server_port):
     )
     assert response.status_code == 200
 
-    raw = response.text.strip()
-    payload = json.loads(raw.removeprefix("data: ").strip())
+    payload = response.json()
     content = payload["result"]["content"]
 
     assert content[0]["type"] == "text"
@@ -82,8 +79,7 @@ def test_isolated_tool_isolated_from_server(
 
     assert response.status_code == 200
 
-    raw = response.text.strip()
-    payload = json.loads(raw.removeprefix("data: ").strip())
+    payload = response.json()
     result = payload["result"]
 
     assert result["isError"] is True
@@ -119,8 +115,7 @@ def test_non_isolated_tool_runs_directly(socket_temp_enable, molu_server, server
 
         assert response.status_code == 200
 
-        raw = response.text.strip()
-        payload = json.loads(raw.removeprefix("data: ").strip())
+        payload = response.json()
         content = payload["result"]["content"]
 
         assert content[0]["type"] == "text"

@@ -1,144 +1,126 @@
-"""Tests for the HTTP transport (streamable_http).
+"""The Streamable HTTP transport, through Starlette's in-process TestClient.
 
-Uses Starlette's TestClient — no subprocess, no real server, no socket fixtures.
-TestClient talks to the ASGI app directly in-process via httpx, so these tests
-run at unit speed while still exercising the full HTTP transport stack.
-
-NOTE: tools/call tests that exercise the multiprocessing sandbox belong in
-`test_subprocess.py`, since TestClient cannot fully isolate subprocess behavior."""
+Protocol details are covered in test_server.py; these tests check what is
+specific to HTTP: status codes, content types and empty bodies."""
 
 import pytest
 
-from starlette import status
 from starlette.testclient import TestClient
 
 from molu.app import app
 
+# On Windows every asyncio event loop wakes itself through a loopback socket
+# pair; allow loopback only, so the tests still cannot reach the network.
+pytestmark = [pytest.mark.enable_socket, pytest.mark.allow_hosts(["127.0.0.1"])]
+
 client = TestClient(app)
 
-
-###
-# Helpers:
-def _url() -> str:
-    return "/mcp"
-
-
-def _request(method: str, params: dict = None, id: int = 1) -> dict:
-    msg = {
-        "jsonrpc": "2.0",
-        "method": method,
-        "id": id,
-    }
-    if params:
-        msg["params"] = params
-    return msg
+MODERN_META = {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientCapabilities": {},
+}
 
 
-###
+def _request(method: str, params: dict | None = None, id: int = 1) -> dict:
+    message = {"jsonrpc": "2.0", "id": id, "method": method}
+    if params is not None:
+        message["params"] = params
+    return message
 
 
-@pytest.mark.enable_socket
-def test_initialize():
-    """POST /mcp initialize must return HTTP_200_Ok and correct protocolVersion"""
+def test_legacy_initialize():
+    response = client.post(
+        "/mcp", json=_request("initialize", {"protocolVersion": "2025-11-25"})
+    )
 
-    response = client.post(_url(), json=_request("initialize"))
-
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json()["result"]["protocolVersion"] == "2025-03-26"
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/json"
+    assert response.json()["result"]["protocolVersion"] == "2025-11-25"
     assert response.json()["result"]["serverInfo"]["name"] == "molu"
 
 
-@pytest.mark.enable_socket
-def test_initialize_echoes_id():
-    response = client.post(_url(), json=_request("initialize", id=42))
-
-    assert response.json()["id"] == 42
-
-
-###
-
-
-@pytest.mark.enable_socket
-def test_notifications_initialized():
-    """notifications/initialized should return HTTP_202_ACCEPTED and empty body"""
-
+def test_modern_discover():
     response = client.post(
-        _url(),
-        json={
-            "jsonrpc": "2.0",
-            "method": "notifications/initialized",
-        },
+        "/mcp", json=_request("server/discover", {"_meta": MODERN_META})
     )
 
-    assert response.status_code == status.HTTP_202_ACCEPTED
+    assert response.status_code == 200
+    assert response.json()["result"]["resultType"] == "complete"
 
 
-###
+def test_notification_is_202_with_empty_body():
+    response = client.post(
+        "/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}
+    )
+
+    assert response.status_code == 202
+    assert response.content == b""
 
 
-@pytest.mark.enable_socket
 def test_tools_list_contains_builtin_tools():
-    """tools/list exposes all built-in molu tools"""
+    response = client.post("/mcp", json=_request("tools/list"))
 
-    response = client.post(_url(), json=_request("tools/list"))
-
-    assert response.status_code == status.HTTP_200_OK
-    names = [t["name"] for t in response.json()["result"]["tools"]]
-    assert "shell" in names
-    assert "readfile" in names
-    assert "writefile" in names
-    assert "fetch" in names
+    names = {t["name"] for t in response.json()["result"]["tools"]}
+    assert {"shell", "readfile", "writefile", "fetch"} <= names
 
 
-@pytest.mark.enable_socket
-def test_tools_list_tool_shape():
-    """Each tool has the three MCP-required fields, no internal fields leaked"""
+def test_tools_call_returns_json_not_sse(tmp_path):
+    path = tmp_path / "hello.txt"
+    path.write_text("hello")
 
-    response = client.post(_url(), json=_request("tools/list"))
+    response = client.post(
+        "/mcp",
+        json=_request(
+            "tools/call", {"name": "readfile", "arguments": {"path": str(path)}}
+        ),
+    )
 
-    tool = response.json()["result"]["tools"][0]
-    assert "name" in tool
-    assert "description" in tool
-    assert "inputSchema" in tool
-    assert tool["inputSchema"]["type"] == "object"
-
-    # internal fields; clients should not see these
-    assert "fn" not in tool
-    assert "isolate" not in tool
+    assert response.headers["content-type"] == "application/json"
+    assert response.json()["result"]["content"][0]["text"] == "hello"
 
 
-###
+def test_modern_errors_use_http_status():
+    unknown = client.post("/mcp", json=_request("nope/nothing", {"_meta": MODERN_META}))
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["code"] == -32601
+
+    bad_version = client.post(
+        "/mcp",
+        json=_request(
+            "tools/list",
+            {
+                "_meta": MODERN_META
+                | {"io.modelcontextprotocol/protocolVersion": "1900-01-01"}
+            },
+        ),
+    )
+    assert bad_version.status_code == 400
+    assert bad_version.json()["error"]["code"] == -32022
 
 
-@pytest.mark.enable_socket
-def test_unknown_method_returns_error():
-    """Unknown method returns HTTP_200_OK with JSON-RPC error -32601"""
-
-    response = client.post(_url(), json=_request("molu/doesNotExist"))
+def test_legacy_errors_use_200():
+    response = client.post("/mcp", json=_request("nope/nothing"))
 
     assert response.status_code == 200
     assert response.json()["error"]["code"] == -32601
 
 
-@pytest.mark.enable_socket
-def test_unknown_method_error_contains_method_name():
-    response = client.post(_url(), json=_request("molu/doesNotExist"))
-
-    assert "molu/doesNotExist" in response.json()["error"]["message"]
-
-
-###
-
-
-@pytest.mark.enable_socket
 def test_malformed_body_returns_400():
-    """A non-JSON body returns HTTP-400 with parse error"""
-
     response = client.post(
-        _url(),
-        content=b"NOT JSON",
-        headers={"Content-Type": "application/json"},
+        "/mcp", content=b"NOT JSON", headers={"Content-Type": "application/json"}
     )
 
-    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.status_code == 400
     assert response.json()["error"]["code"] == -32700
+
+
+def test_batch_is_rejected():
+    response = client.post("/mcp", json=[_request("ping")])
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == -32600
+
+
+def test_get_and_delete_are_405():
+    assert client.get("/mcp").status_code == 405
+    assert client.delete("/mcp").status_code == 405
