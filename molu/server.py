@@ -1,7 +1,7 @@
 from typing import Any
 from collections.abc import Mapping
 
-from molu import runner, registry, __version__
+from molu import runner, content, registry, __version__
 
 type JsonRpcId = str | int | None
 
@@ -61,7 +61,7 @@ def _handle_tools_call(id: JsonRpcId, params: Mapping[str, Any]) -> dict[str, An
 
     kwargs = params.get("arguments", {})
 
-    entry = registry.get(name)
+    entry = registry.get_tool(name)
     if entry is None:
         return _error(
             id=id,
@@ -69,14 +69,12 @@ def _handle_tools_call(id: JsonRpcId, params: Mapping[str, Any]) -> dict[str, An
             message=f"Tool `{name}` not found",
         )
 
-    result = runner.run(entry=entry, kwargs=kwargs)
+    try:
+        value = runner.run(entry=entry, kwargs=kwargs)
+    except runner.ToolError as e:
+        return _success(id=id, result=content.error_result(str(e)))
 
-    return _success(
-        id=id,
-        result={
-            "content": [{"type": "text", "text": result}],
-        },
-    )
+    return _success(id=id, result=entry.to_result(value))
 
 
 def dispatch(message: Mapping[str, Any]) -> dict[str, Any] | None:

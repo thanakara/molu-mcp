@@ -29,7 +29,7 @@ clean_pycache:
 
 lint:
 	@uv run ruff format $(PY_FILES) --diff
-	@uv run ruff check $(PY_FILES) --diff
+	@uv run ruff check $(PY_FILES)
 	@uv run mypy molu/
 
 format:

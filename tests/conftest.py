@@ -43,7 +43,7 @@ def molu_server(server_port: int) -> Generator[None, None, None]:
         (~2 seconds), or if the process is still alive after being killed.
     """
 
-    proc = multiprocessing.Process(
+    proc = multiprocessing.get_context("spawn").Process(
         target=run_server,
         kwargs={"server_port": server_port},
         daemon=False,  # cannot spawn children if daemon=true

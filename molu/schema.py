@@ -1,0 +1,315 @@
+"""Build JSON Schemas (2020-12) from Python type hints and Google-style docstrings.
+
+Supported annotations: str, int, float, bool, None, bytes, datetime/date/time,
+UUID, Path, list/tuple/set/frozenset, dict, Literal, Enum, unions (`X | Y`,
+Optional), TypedDict, dataclasses, and `Annotated[T, ...]` where a `str` adds a
+description and a `dict` is merged into the schema (e.g. `{"minimum": 0}`)."""
+
+import re
+import enum
+import json
+import uuid
+import types
+import typing
+import inspect
+import pathlib
+import datetime
+import dataclasses
+import collections.abc
+
+from typing import (
+    Any,
+    Union,
+    Literal,
+    Required,
+    Annotated,
+    NotRequired,
+    get_args,
+    get_origin,
+    is_typeddict,
+    get_type_hints,
+)
+from collections.abc import Mapping, Callable
+
+type JsonSchema = dict[str, Any]
+
+_EMPTY = inspect.Parameter.empty
+
+_SIMPLE: dict[Any, JsonSchema] = {
+    str: {"type": "string"},
+    int: {"type": "integer"},
+    float: {"type": "number"},
+    bool: {"type": "boolean"},
+    type(None): {"type": "null"},
+    bytes: {"type": "string", "contentEncoding": "base64"},
+    datetime.datetime: {"type": "string", "format": "date-time"},
+    datetime.date: {"type": "string", "format": "date"},
+    datetime.time: {"type": "string", "format": "time"},
+    uuid.UUID: {"type": "string", "format": "uuid"},
+    pathlib.Path: {"type": "string"},
+    list: {"type": "array"},
+    tuple: {"type": "array"},
+    set: {"type": "array", "uniqueItems": True},
+    frozenset: {"type": "array", "uniqueItems": True},
+    dict: {"type": "object"},
+}
+
+# TypedDict key qualifiers; ReadOnly exists from Python 3.13
+_QUALIFIERS = {Required, NotRequired, getattr(typing, "ReadOnly", Required)}
+_ARRAYS = {list, collections.abc.Sequence, collections.abc.Iterable}
+_SETS = {set, frozenset, collections.abc.Set}
+_MAPPINGS = {dict, collections.abc.Mapping}
+
+
+def _json_type(value: Any) -> str | None:
+    match value:
+        case bool():
+            return "boolean"
+        case int():
+            return "integer"
+        case float():
+            return "number"
+        case str():
+            return "string"
+        case None:
+            return "null"
+    return None
+
+
+def _enum_schema(values: list[Any]) -> JsonSchema:
+    schema: JsonSchema = {"enum": values}
+    kinds = {_json_type(v) for v in values}
+    if len(kinds) == 1 and None not in kinds:
+        schema["type"] = kinds.pop()
+    return schema
+
+
+def _object_schema(hints: Mapping[str, Any], required: list[str]) -> JsonSchema:
+    return {
+        "type": "object",
+        "properties": {name: type_schema(tp) for name, tp in hints.items()},
+        "required": required,
+    }
+
+
+def _unsupported(tp: Any) -> TypeError:
+    return TypeError(f"cannot build a JSON Schema for type {tp!r}")
+
+
+def _class_schema(tp: Any) -> JsonSchema:
+    """Plain (non-generic) types: builtins, Enum, TypedDict, dataclasses."""
+
+    if tp in _SIMPLE:
+        return dict(_SIMPLE[tp])
+    if inspect.isclass(tp) and issubclass(tp, enum.Enum):
+        return _enum_schema([member.value for member in tp])
+    if is_typeddict(tp):
+        hints = get_type_hints(tp, include_extras=True)
+        return _object_schema(hints, [k for k in hints if k in tp.__required_keys__])
+    if dataclasses.is_dataclass(tp) and isinstance(tp, type):
+        hints = get_type_hints(tp, include_extras=True)
+        fields = dataclasses.fields(tp)
+        required = [
+            f.name
+            for f in fields
+            if f.default is dataclasses.MISSING
+            and f.default_factory is dataclasses.MISSING
+        ]
+        return _object_schema({f.name: hints[f.name] for f in fields}, required)
+    raise _unsupported(tp)
+
+
+def _annotated_schema(args: tuple[Any, ...]) -> JsonSchema:
+    """Annotated[T, ...]: a str adds a description, a mapping is merged in."""
+
+    schema = type_schema(args[0])
+    for meta in args[1:]:
+        if isinstance(meta, str):
+            schema["description"] = meta
+        elif isinstance(meta, Mapping):
+            schema.update(meta)
+    return schema
+
+
+def _tuple_schema(args: tuple[Any, ...]) -> JsonSchema:
+    if len(args) == 2 and args[1] is Ellipsis:  # noqa: PLR2004 — tuple[T, ...]
+        return {"type": "array", "items": type_schema(args[0])}
+    return {
+        "type": "array",
+        "prefixItems": [type_schema(arg) for arg in args],
+        "minItems": len(args),
+        "maxItems": len(args),
+    }
+
+
+def _container_schema(tp: Any, origin: Any, args: tuple[Any, ...]) -> JsonSchema:
+    """Parameterised collections: list[T], set[T], tuple[...], dict[K, V]."""
+
+    if origin is tuple:
+        return _tuple_schema(args)
+    if origin in _ARRAYS or origin in _SETS:
+        schema: JsonSchema = {"type": "array"}
+        if origin in _SETS:
+            schema["uniqueItems"] = True
+        if args:
+            schema["items"] = type_schema(args[0])
+        return schema
+    if origin in _MAPPINGS:
+        schema = {"type": "object"}
+        if args:
+            schema["additionalProperties"] = type_schema(args[1])
+        return schema
+    raise _unsupported(tp)
+
+
+def type_schema(tp: Any) -> JsonSchema:
+    """JSON Schema for a single type annotation. Raises TypeError if unsupported."""
+
+    if tp is Any or tp is _EMPTY:
+        return {}
+    if tp is None:
+        tp = type(None)
+
+    origin, args = get_origin(tp), get_args(tp)
+
+    if origin is None:
+        return _class_schema(tp)
+    if origin is Annotated or origin in _QUALIFIERS:  # NotRequired[T] has no metadata
+        return _annotated_schema(args)
+    if origin is Literal:
+        return _enum_schema(list(args))
+    if origin is Union or origin is types.UnionType:
+        return {"anyOf": [type_schema(arg) for arg in args]}
+    return _container_schema(tp, origin, args)
+
+
+### Docstrings
+_SECTION = re.compile(r"^(\w+(?: \w+)?):\s*$")
+_ARG_SECTIONS = {"Args", "Arguments", "Parameters", "Params"}
+_PARAM = re.compile(r"^\*{0,2}(\w+)\s*(?:\([^)]*\))?\s*:\s*(.*)$")
+
+
+def parse_docstring(doc: str | None) -> tuple[str, dict[str, str]]:
+    """Split a Google-style docstring into (description, {param: description}).
+
+    The description is everything before the first section header
+    (`Args:`, `Returns:`, `Raises:`, ...)."""
+
+    if not doc:
+        return "", {}
+
+    summary: list[str] = []
+    params: dict[str, str] = {}
+    section: str | None = None
+    param_indent: int | None = None
+    current: str | None = None
+
+    for line in inspect.cleandoc(doc).splitlines():
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip())
+
+        if indent == 0 and (header := _SECTION.match(stripped)):
+            section, param_indent, current = header.group(1), None, None
+            continue
+        if section is None:
+            summary.append(line)
+            continue
+        if section not in _ARG_SECTIONS or not stripped:
+            continue
+
+        if param_indent is None:
+            param_indent = indent
+        if indent == param_indent and (match := _PARAM.match(stripped)):
+            current = match.group(1)
+            params[current] = match.group(2).strip()
+        elif current is not None and indent > param_indent:
+            params[current] = f"{params[current]} {stripped}".strip()
+
+    return "\n".join(summary).strip(), params
+
+
+### Functions
+def _json_default(value: Any) -> tuple[bool, Any]:
+    if isinstance(value, enum.Enum):
+        value = value.value
+    try:
+        json.dumps(value)
+    except (TypeError, ValueError):
+        return False, None
+    return True, value
+
+
+def parameters(fn: Callable[..., Any]) -> list[tuple[str, JsonSchema, bool]]:
+    """(name, schema, required) for each parameter of `fn`.
+
+    Annotated descriptions win over docstring `Args:` descriptions."""
+
+    hints = get_type_hints(fn, include_extras=True)
+    _, docs = parse_docstring(inspect.getdoc(fn))
+    params = []
+
+    for name, param in inspect.signature(fn).parameters.items():
+        if param.kind not in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY):
+            raise TypeError(
+                f"{fn.__name__}(): parameter {name!r} must be a regular or "
+                "keyword-only parameter; *args, **kwargs and positional-only "
+                "parameters are not supported"
+            )
+
+        schema = type_schema(hints.get(name, Any))
+        if name in docs and docs[name]:
+            schema.setdefault("description", docs[name])
+
+        required = param.default is _EMPTY
+        if not required:
+            ok, default = _json_default(param.default)
+            if ok:
+                schema["default"] = default
+        params.append((name, schema, required))
+
+    return params
+
+
+def input_schema(fn: Callable[..., Any]) -> JsonSchema:
+    """The `inputSchema` object for a tool function."""
+
+    props, required = {}, []
+    for name, schema, is_required in parameters(fn):
+        props[name] = schema
+        if is_required:
+            required.append(name)
+    return {"type": "object", "properties": props, "required": required}
+
+
+def return_annotation(fn: Callable[..., Any]) -> Any:
+    return get_type_hints(fn, include_extras=True).get("return", _EMPTY)
+
+
+def _unwrap(tp: Any) -> Any:
+    """Strip Annotated[...] to get at the underlying type."""
+
+    while get_origin(tp) is Annotated:
+        tp = get_args(tp)[0]
+    return tp
+
+
+def output_schema(fn: Callable[..., Any]) -> tuple[JsonSchema | None, bool]:
+    """(outputSchema, wrapped) for a tool function.
+
+    Functions returning `str`, `None`, `Any` or nothing annotated produce plain
+    text and get no output schema. Anything else is structured output. MCP
+    clients before 2026-07-28 require structured output to be a JSON object, so
+    non-object results are wrapped as `{"result": value}` and `wrapped` is True."""
+
+    ret = return_annotation(fn)
+    if _unwrap(ret) in (_EMPTY, Any, str, None, type(None)):
+        return None, False
+
+    schema = type_schema(ret)
+    if schema.get("type") == "object":
+        return schema, False
+    return {
+        "type": "object",
+        "properties": {"result": schema},
+        "required": ["result"],
+    }, True

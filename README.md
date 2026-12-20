@@ -6,6 +6,12 @@
 
 <p align="center">A minimal <a href="https://modelcontextprotocol.io">Model Context Protocol</a> server, built from scratch with no SDK.</p>
 
+<p align="center">
+  <a href="https://github.com/thanakara/molu-mcp/actions/workflows/ci.yml"><img src="https://github.com/thanakara/molu-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.12%20%7C%203.13-blue" alt="Python 3.12 | 3.13">
+  <img src="https://img.shields.io/badge/MCP-2025--03--26-lightgrey" alt="MCP 2025-03-26">
+</p>
+
 ---
 
 Clone it, register your own tools with a decorator, and serve them on localhost.
@@ -37,23 +43,25 @@ npx @modelcontextprotocol/inspector
 Decorate a function in `molu/tools/` and import its module in `molu/tools/__init__.py`:
 
 ```python
-from molu.registry import tool
+from molu import tool
 
 
-@tool(
-    description="Greets someone by name",
-    input_schema={
-        "type": "object",
-        "properties": {"name": {"type": "string", "description": "Who to greet"}},
-        "required": ["name"],
-    },
-)
-def greet(name: str) -> str:
-    return f"Hello, {name}!"
+@tool
+def greet(name: str, excited: bool = False) -> str:
+    """Greet someone by name.
+
+    Args:
+        name: Who to greet
+        excited: End with an exclamation mark
+    """
+    return f"Hello, {name}{'!' if excited else '.'}"
 ```
 
-The function name becomes the tool name. Pass `isolate=True` to run the tool in its own
-subprocess with a timeout, so a hang or crash can't take the server down.
+The tool's name, description and input schema all come from the function: its name,
+its docstring and its type hints. Raise an exception to report an error to the model.
+Return a dict, `TypedDict`, dataclass or other non-`str` type to get structured output
+with an `outputSchema`. Use `@tool(isolate=True)` to run each call in its own subprocess
+with a timeout, so a hang or crash can't take the server down.
 
 ## Built-in tools
 

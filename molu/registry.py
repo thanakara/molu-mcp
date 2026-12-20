@@ -1,64 +1,395 @@
-from typing import Any, Literal, TypedDict
-from dataclasses import KW_ONLY, dataclass
-from collections.abc import Callable
+"""The plugin registry: decorate a function and it becomes an MCP primitive.
+
+    @tool        → tools/list, tools/call
+    @resource    → resources/list, resources/templates/list, resources/read
+    @prompt      → prompts/list, prompts/get
+
+Names, descriptions and schemas are read from the function itself: its name,
+its docstring and its type hints. Keyword arguments override any of them."""
+
+import re
+import inspect
+
+from typing import Any, TypedDict, overload
+from dataclasses import field, dataclass
+from urllib.parse import unquote
+from collections.abc import Mapping, Callable
+
+from molu import schema, content
+from molu.schema import JsonSchema
+
+type Fn = Callable[..., Any]
 
 
-class InputSchema(TypedDict):
-    type: Literal["object"]
-    properties: dict[str, dict[str, Any]]
-    required: list[str]
+class ToolAnnotations(TypedDict, total=False):
+    """Behaviour hints for clients. Untrusted unless the client trusts the server."""
+
+    readOnlyHint: bool
+    destructiveHint: bool
+    idempotentHint: bool
+    openWorldHint: bool
 
 
-type ToolFn = Callable[..., str]
+def _describe(fn: Fn, description: str | None) -> str:
+    if description is not None:
+        return description
+    summary, _ = schema.parse_docstring(inspect.getdoc(fn))
+    return summary
 
 
-@dataclass(frozen=True)
+def _base_dict(**fields: Any) -> dict[str, Any]:
+    """Drop optional fields that are unset, so the wire format stays minimal."""
+
+    return {k: v for k, v in fields.items() if v not in (None, "")}
+
+
+def _check_sync(fn: Fn) -> None:
+    if inspect.iscoroutinefunction(fn):
+        raise TypeError(f"{fn.__name__}(): async functions are not supported yet")
+
+
+### Tools
+_TOOL_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+
+
+@dataclass(frozen=True, kw_only=True)
 class ToolEntry:
     name: str
-    fn: ToolFn
-    _: KW_ONLY
+    fn: Fn
     description: str
-    input_schema: InputSchema
+    input_schema: JsonSchema
+    output_schema: JsonSchema | None = None
+    wrap_output: bool = False
+    title: str | None = None
+    annotations: ToolAnnotations | None = None
     isolate: bool = False
 
     def to_mcp_dict(self) -> dict[str, Any]:
-        """Serialize to MCP tool shape for tools/list responses"""
+        """Serialize to the MCP `Tool` shape for tools/list. Internal fields
+        (`fn`, `isolate`, `wrap_output`) are never exposed."""
 
+        return _base_dict(
+            name=self.name,
+            title=self.title,
+            description=self.description,
+            inputSchema=self.input_schema,
+            outputSchema=self.output_schema,
+            annotations=self.annotations or None,
+        )
+
+    def to_result(self, value: Any) -> dict[str, Any]:
+        """Build a tools/call result from the function's return value."""
+
+        if self.output_schema is None:
+            text = value if isinstance(value, str) else content.dumps(value)
+            return {"content": [content.text_content("" if value is None else text)]}
+
+        structured = content.to_jsonable(value)
+        if self.wrap_output:
+            structured = {"result": structured}
         return {
-            "name": self.name,
-            "description": self.description,
-            "inputSchema": self.input_schema,
+            "content": [content.text_content(content.dumps(structured))],
+            "structuredContent": structured,
         }
 
 
-_TOOL_REGISTRY: dict[str, ToolEntry] = {}
+### Resources
+_TEMPLATE_VAR = re.compile(r"\{(\+?)(\w+)\}")
 
-type ToolDecorator = Callable[[ToolFn], ToolFn]
+
+def _default_mime_type(fn: Fn) -> str:
+    ret = schema.return_annotation(fn)
+    if ret is bytes:
+        return "application/octet-stream"
+    if ret in (str, inspect.Parameter.empty):
+        return "text/plain"
+    return "application/json"
 
 
-def tool(
-    description: str,
-    input_schema: InputSchema,
+@dataclass(frozen=True, kw_only=True)
+class ResourceEntry:
+    """A resource with a fixed URI, read by calling `fn()`."""
+
+    uri: str
+    name: str
+    fn: Fn
+    description: str
+    mime_type: str
+    title: str | None = None
+
+    def to_mcp_dict(self) -> dict[str, Any]:
+        return _base_dict(
+            uri=self.uri,
+            name=self.name,
+            title=self.title,
+            description=self.description,
+            mimeType=self.mime_type,
+        )
+
+    def read(self, uri: str, params: Mapping[str, str]) -> list[dict[str, Any]]:
+        return [content.resource_contents(uri, self.fn(**params), self.mime_type)]
+
+
+@dataclass(frozen=True, kw_only=True)
+class ResourceTemplateEntry(ResourceEntry):
+    """A family of resources described by an RFC 6570 URI template.
+
+    `{name}` matches one path segment; `{+name}` also matches `/`. Each variable
+    is passed to `fn` as a keyword argument of the same name."""
+
+    pattern: re.Pattern[str]
+
+    def to_mcp_dict(self) -> dict[str, Any]:
+        return _base_dict(
+            uriTemplate=self.uri,
+            name=self.name,
+            title=self.title,
+            description=self.description,
+            mimeType=self.mime_type,
+        )
+
+    def match(self, uri: str) -> dict[str, str] | None:
+        found = self.pattern.fullmatch(uri)
+        if found is None:
+            return None
+        return {k: unquote(v) for k, v in found.groupdict().items()}
+
+
+def _compile_template(uri_template: str, fn: Fn) -> re.Pattern[str]:
+    parts: list[str] = []
+    names: list[str] = []
+    pos = 0
+    for var in _TEMPLATE_VAR.finditer(uri_template):
+        reserved, name = var.groups()
+        parts.append(re.escape(uri_template[pos : var.start()]))
+        parts.append(f"(?P<{name}>{'.+' if reserved else '[^/]+'})")
+        names.append(name)
+        pos = var.end()
+    parts.append(re.escape(uri_template[pos:]))
+
+    params = list(inspect.signature(fn).parameters)
+    if sorted(names) != sorted(params):
+        raise ValueError(
+            f"{fn.__name__}(): parameters {params} must match the variables "
+            f"{names} of URI template {uri_template!r}"
+        )
+    return re.compile("".join(parts))
+
+
+### Prompts
+@dataclass(frozen=True, kw_only=True)
+class PromptEntry:
+    name: str
+    fn: Fn
+    description: str
+    arguments: list[dict[str, Any]]
+    title: str | None = None
+
+    def to_mcp_dict(self) -> dict[str, Any]:
+        return _base_dict(
+            name=self.name,
+            title=self.title,
+            description=self.description,
+            arguments=self.arguments,
+        )
+
+    def render(self, arguments: Mapping[str, str]) -> list[dict[str, Any]]:
+        return content.prompt_messages(self.fn(**arguments))
+
+
+def _prompt_arguments(fn: Fn) -> list[dict[str, Any]]:
+    return [
+        _base_dict(name=name, description=s.get("description"), required=required)
+        for name, s, required in schema.parameters(fn)
+    ]
+
+
+### Storage
+@dataclass
+class _Store:
+    tools: dict[str, ToolEntry] = field(default_factory=dict)
+    resources: dict[str, ResourceEntry] = field(default_factory=dict)
+    templates: dict[str, ResourceTemplateEntry] = field(default_factory=dict)
+    prompts: dict[str, PromptEntry] = field(default_factory=dict)
+
+
+_STORE = _Store()
+
+
+def _add[E](table: dict[str, E], key: str, entry: E, kind: str) -> None:
+    if key in table:
+        raise ValueError(f"{kind} {key!r} is already registered")
+    table[key] = entry
+
+
+### Decorators
+@overload
+def tool[F: Fn](fn: F, /) -> F: ...
+@overload
+def tool[F: Fn](
+    *,
+    name: str | None = None,
+    title: str | None = None,
+    description: str | None = None,
+    annotations: ToolAnnotations | None = None,
     isolate: bool = False,
-) -> ToolDecorator:
-    """Decorator factory to register tool with metadata"""
+) -> Callable[[F], F]: ...
+def tool[F: Fn](
+    fn: F | None = None,
+    /,
+    *,
+    name: str | None = None,
+    title: str | None = None,
+    description: str | None = None,
+    annotations: ToolAnnotations | None = None,
+    isolate: bool = False,
+) -> F | Callable[[F], F]:
+    """Register a function as an MCP tool. Use bare (`@tool`) or with options.
 
-    def decorator(fn: ToolFn) -> ToolFn:
-        _TOOL_REGISTRY[fn.__name__] = ToolEntry(
-            fn.__name__,
-            fn,
-            description=description,
-            input_schema=input_schema,
+    The input schema comes from the parameters' type hints; the output schema
+    from the return type (see `schema.output_schema`). Raise an exception to
+    report a tool error to the model. `isolate=True` runs each call in its own
+    subprocess with a timeout; the function must then be defined at module level.
+    """
+
+    def register(fn: F) -> F:
+        _check_sync(fn)
+        tool_name = fn.__name__ if name is None else name
+        if not _TOOL_NAME.match(tool_name):
+            raise ValueError(
+                f"tool name {tool_name!r} must be 1-128 characters of A-Z a-z 0-9 _ - ."
+            )
+        output, wrapped = schema.output_schema(fn)
+        entry = ToolEntry(
+            name=tool_name,
+            fn=fn,
+            title=title,
+            description=_describe(fn, description),
+            input_schema=schema.input_schema(fn),
+            output_schema=output,
+            wrap_output=wrapped,
+            annotations=annotations,
             isolate=isolate,
         )
+        _add(_STORE.tools, tool_name, entry, "tool")
         return fn
 
-    return decorator
+    return register(fn) if fn is not None else register
 
 
-def get(name: str) -> ToolEntry | None:
-    return _TOOL_REGISTRY.get(name)
+def resource[F: Fn](
+    uri: str,
+    *,
+    name: str | None = None,
+    title: str | None = None,
+    description: str | None = None,
+    mime_type: str | None = None,
+) -> Callable[[F], F]:
+    """Register a function as an MCP resource.
+
+    A plain URI (`config://app`) registers a fixed resource read by calling the
+    function with no arguments. A URI template (`notes://{name}`) registers a
+    resource template; its variables are passed to the function as keyword
+    arguments. Return `str` for text, `bytes` for binary, or any JSON-compatible
+    value (served as JSON). The MIME type is inferred from the return type
+    unless `mime_type` is given."""
+
+    def register(fn: F) -> F:
+        _check_sync(fn)
+        fields: dict[str, Any] = {
+            "uri": uri,
+            "name": fn.__name__ if name is None else name,
+            "fn": fn,
+            "title": title,
+            "description": _describe(fn, description),
+            "mime_type": mime_type or _default_mime_type(fn),
+        }
+        if _TEMPLATE_VAR.search(uri):
+            pattern = _compile_template(uri, fn)
+            entry = ResourceTemplateEntry(**fields, pattern=pattern)
+            _add(_STORE.templates, uri, entry, "resource template")
+        else:
+            if inspect.signature(fn).parameters:
+                raise ValueError(
+                    f"{fn.__name__}(): a resource with a fixed URI takes no "
+                    "parameters; use {variables} in the URI to make a template"
+                )
+            _add(_STORE.resources, uri, ResourceEntry(**fields), "resource")
+        return fn
+
+    return register
+
+
+@overload
+def prompt[F: Fn](fn: F, /) -> F: ...
+@overload
+def prompt[F: Fn](
+    *,
+    name: str | None = None,
+    title: str | None = None,
+    description: str | None = None,
+) -> Callable[[F], F]: ...
+def prompt[F: Fn](
+    fn: F | None = None,
+    /,
+    *,
+    name: str | None = None,
+    title: str | None = None,
+    description: str | None = None,
+) -> F | Callable[[F], F]:
+    """Register a function as an MCP prompt. Use bare (`@prompt`) or with options.
+
+    Parameters become the prompt's arguments; clients always send them as
+    strings. Return a `str` (one user message), a `Message`, or a list of them."""
+
+    def register(fn: F) -> F:
+        _check_sync(fn)
+        prompt_name = fn.__name__ if name is None else name
+        entry = PromptEntry(
+            name=prompt_name,
+            fn=fn,
+            title=title,
+            description=_describe(fn, description),
+            arguments=_prompt_arguments(fn),
+        )
+        _add(_STORE.prompts, prompt_name, entry, "prompt")
+        return fn
+
+    return register(fn) if fn is not None else register
+
+
+### Lookups
+def get_tool(name: str) -> ToolEntry | None:
+    return _STORE.tools.get(name)
 
 
 def list_tools() -> list[ToolEntry]:
-    return list(_TOOL_REGISTRY.values())
+    return list(_STORE.tools.values())
+
+
+def list_resources() -> list[ResourceEntry]:
+    return list(_STORE.resources.values())
+
+
+def list_resource_templates() -> list[ResourceTemplateEntry]:
+    return list(_STORE.templates.values())
+
+
+def find_resource(uri: str) -> tuple[ResourceEntry, dict[str, str]] | None:
+    """Resolve a URI to its entry and template variables. Fixed URIs win over
+    templates; templates are tried in registration order."""
+
+    if (entry := _STORE.resources.get(uri)) is not None:
+        return entry, {}
+    for template in _STORE.templates.values():
+        if (params := template.match(uri)) is not None:
+            return template, params
+    return None
+
+
+def get_prompt(name: str) -> PromptEntry | None:
+    return _STORE.prompts.get(name)
+
+
+def list_prompts() -> list[PromptEntry]:
+    return list(_STORE.prompts.values())

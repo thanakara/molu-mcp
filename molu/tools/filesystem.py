@@ -1,50 +1,32 @@
 from pathlib import Path
 
-from molu.registry import tool
+from molu import tool
 
 
-@tool(
-    description="Reads the contents of a file",
-    input_schema={
-        "type": "object",
-        "properties": {
-            "path": {
-                "type": "string",
-                "description": "Absolute or relative path to the file",
-            }
-        },
-        "required": ["path"],
-    },
-)
+@tool(annotations={"readOnlyHint": True})
 def readfile(path: str) -> str:
-    p = Path(path)
+    """Read the contents of a text file.
 
-    if not p.exists():
-        return f"Error: {path} does not exist"
-    elif not p.is_file():
-        return f"Error: {path} is not a file"
+    Args:
+        path: Absolute or relative path to the file
+    """
+
+    p = Path(path)
+    if not p.is_file():
+        raise FileNotFoundError(f"{path} does not exist or is not a file")
     return p.read_text()
 
 
-@tool(
-    description="Writes content to a file, creating it if it does not exist",
-    input_schema={
-        "type": "object",
-        "properties": {
-            "path": {
-                "type": "string",
-                "description": "Path to the file to write",
-            },
-            "content": {
-                "type": "string",
-                "description": "Content to write into the file",
-            },
-        },
-        "required": ["path", "content"],
-    },
-)
+@tool(annotations={"destructiveHint": True, "idempotentHint": True})
 def writefile(path: str, content: str) -> str:
+    """Write content to a text file, creating it and its folders if needed.
+
+    Args:
+        path: Path to the file to write
+        content: Content to write into the file
+    """
+
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(content)
-    return f"Written to {path} successfully"
+    return f"Wrote {len(content)} characters to {path}"

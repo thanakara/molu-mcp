@@ -84,13 +84,13 @@ def test_isolated_tool_isolated_from_server(
 
     raw = response.text.strip()
     payload = json.loads(raw.removeprefix("data: ").strip())
-    content = payload["result"]["content"]
+    result = payload["result"]
 
-    assert content[0]["type"] == "text"
-    assert "Error" in content[0]["text"]
+    assert result["isError"] is True
+    assert result["content"][0]["type"] == "text"
+    assert "exited with code 1" in result["content"][0]["text"]
 
 
-@pytest.mark.skip
 @pytest.mark.slow
 def test_non_isolated_tool_runs_directly(socket_temp_enable, molu_server, server_port):
     """`readfile` runs directly (isolate=False) and returns file content.

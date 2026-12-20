@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from molu import server, __version__
+from molu import runner, server, registry, __version__
 from molu.registry import tool
 
 
@@ -23,7 +23,7 @@ def mock_runner():
 def clean_registry():
     """Isolate registry state for each test"""
 
-    with patch("molu.registry._TOOL_REGISTRY", new={}):
+    with patch("molu.registry._STORE", new=registry._Store()):
         yield
 
 
@@ -44,15 +44,9 @@ def _make_request(method: str, params: dict | None = None, id: int = 1) -> dict:
 def _register_test_tool():
     """Register a simple echo tool for use in tests"""
 
-    @tool(
-        description="Echoes the input value",
-        input_schema={
-            "type": "object",
-            "properties": {"value": {"type": "string"}},
-            "required": ["value"],
-        },
-    )
+    @tool
     def echo(value: str) -> str:
+        """Echoes the input value"""
         return value
 
 
@@ -146,6 +140,36 @@ def test_tools_call_returns_text_content():
     assert len(content) == 1
     assert content[0]["type"] == "text"
     assert content[0]["text"] == "echo result"  # mocked return value
+
+
+def test_tools_call_tool_error_sets_is_error(mock_runner):
+    _register_test_tool()
+    mock_runner.side_effect = runner.ToolError("ValueError: boom")
+
+    response = server.dispatch(
+        message=_make_request(
+            method="tools/call",
+            params={"name": "echo", "arguments": {"value": "x"}},
+        )
+    )
+    result = response["result"]
+    assert result["isError"] is True
+    assert result["content"] == [{"type": "text", "text": "ValueError: boom"}]
+
+
+def test_tools_call_structured_output(mock_runner):
+    @tool
+    def add(a: int, b: int) -> int:
+        return a + b
+
+    mock_runner.return_value = 5
+    response = server.dispatch(
+        message=_make_request(
+            method="tools/call",
+            params={"name": "add", "arguments": {"a": 2, "b": 3}},
+        )
+    )
+    assert response["result"]["structuredContent"] == {"result": 5}
 
 
 def test_tools_call_unknown_tool_returns_error():
