@@ -18,6 +18,7 @@ from collections.abc import Mapping, Callable
 import anyio.to_thread
 import anyio.from_thread
 
+from molu import registry
 from molu.registry import ToolEntry
 
 type WorkerPayload = dict[str, Any]
@@ -135,6 +136,15 @@ async def run(entry: ToolEntry, kwargs: Mapping[str, Any], timeout: float = 30) 
         check_arguments(entry.fn, kwargs)
     except TypeError as e:
         raise ToolError(f"invalid arguments: {e}") from None
+
+    if entry.path_params:
+        try:
+            # in a thread: following links reads the disk
+            kwargs = await anyio.to_thread.run_sync(
+                registry.resolve_paths, entry, kwargs
+            )
+        except Exception as e:
+            raise ToolError(describe_error(e)) from None
 
     if entry.isolate:
         return await anyio.to_thread.run_sync(

@@ -26,7 +26,7 @@ client = TestClient(app)
 
 @pytest.fixture(autouse=True)
 def allow_builtin_tools(monkeypatch):
-    everything = frozenset({"shell", "read", "write", "network"})
+    everything = dict.fromkeys(("shell", "read", "write", "network"))
     monkeypatch.setattr(registry._STORE, "allowed", everything)
 
 

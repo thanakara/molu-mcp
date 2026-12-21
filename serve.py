@@ -3,7 +3,7 @@
 import argparse
 import multiprocessing
 
-from molu import registry
+from molu import registry, permissions
 from molu.logging import setup_logging
 
 
@@ -16,10 +16,11 @@ def main() -> None:
     )
     parser.add_argument(
         "--allow",
-        metavar="PERMISSION",
+        metavar="PERMISSION[=FOLDER]",
         action="append",
         default=[],
-        help="turn on the tools that need this permission, e.g. shell; repeatable",
+        help="turn on the tools that need this permission, e.g. shell, or "
+        "read=./notes for one folder only; repeatable",
     )
     args = parser.parse_args()
 
@@ -30,7 +31,7 @@ def main() -> None:
 
     try:
         serve(stdio=args.stdio, allow=args.allow)
-    except registry.UnknownPermissionError as e:
+    except permissions.InvalidPermissionError as e:
         parser.error(str(e))
 
 

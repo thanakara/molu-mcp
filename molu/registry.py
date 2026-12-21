@@ -8,7 +8,8 @@ Names, descriptions and schemas are read from the function itself: its name,
 its docstring and its type hints. Keyword arguments override any of them.
 
 A tool can declare a permission it `needs`. It then stays off, as if it did not
-exist, until whoever starts the server allows that permission."""
+exist, until whoever starts the server allows that permission. The permission can
+be limited to folders; parameters typed as `Path` are then checked against them."""
 
 import re
 import inspect
@@ -17,9 +18,9 @@ import logging
 from typing import Any, TypedDict, overload
 from dataclasses import field, dataclass
 from urllib.parse import unquote
-from collections.abc import Callable, Iterable
+from collections.abc import Mapping, Callable, Iterable
 
-from molu import schema, content
+from molu import schema, content, permissions
 from molu.schema import JsonSchema
 
 logger = logging.getLogger(__name__)
@@ -73,10 +74,12 @@ class ToolEntry:
     annotations: ToolAnnotations | None = None
     isolate: bool = False
     needs: str | None = None
+    path_params: frozenset[str] = frozenset()
+    path_containers: frozenset[str] = frozenset()
 
     def to_mcp_dict(self) -> dict[str, Any]:
-        """Serialize to the MCP `Tool` shape for tools/list. Internal fields
-        (`fn`, `isolate`, `needs`, `wrap_output`) are never exposed."""
+        """Serialize to the MCP `Tool` shape for tools/list. Internal fields, such
+        as `fn` and `needs`, are never exposed."""
 
         return _base_dict(
             name=self.name,
@@ -225,7 +228,7 @@ class _Store:
     resources: dict[str, ResourceEntry] = field(default_factory=dict)
     templates: dict[str, ResourceTemplateEntry] = field(default_factory=dict)
     prompts: dict[str, PromptEntry] = field(default_factory=dict)
-    allowed: frozenset[str] = frozenset()
+    allowed: dict[str, permissions.Folders] = field(default_factory=dict)
 
 
 _STORE = _Store()
@@ -268,7 +271,8 @@ def tool[F: Fn](
     report a tool error to the model. `isolate=True` runs each call in its own
     subprocess with a timeout; the function must then be defined at module level.
     `needs="shell"` keeps the tool off until the server allows `shell`; any
-    lowercase name works. A tool without `needs` is always on.
+    lowercase name works. A tool without `needs` is always on. Type file and folder
+    parameters as `Path`, so that `needs` can be limited to folders.
     """
 
     def register(fn: F) -> F:
@@ -284,6 +288,7 @@ def tool[F: Fn](
                 "as 'shell'"
             )
         output, wrapped = schema.output_schema(fn)
+        path_params, path_containers = schema.path_parameters(fn)
         entry = ToolEntry(
             name=tool_name,
             fn=fn,
@@ -295,6 +300,8 @@ def tool[F: Fn](
             annotations=annotations,
             isolate=isolate,
             needs=needs,
+            path_params=path_params,
+            path_containers=path_containers,
         )
         _add(_STORE.tools, tool_name, entry, "tool")
         return fn
@@ -382,23 +389,51 @@ def prompt[F: Fn](
 
 
 ### Permissions
-class UnknownPermissionError(ValueError):
-    """Allowed a permission that no tool needs: most likely a typo."""
+def allow(specs: Iterable[str]) -> None:
+    """Turn on the tools that need one of these permissions, and no others. Call
+    it once, after all tools are registered. See `permissions` for the format."""
 
-
-def allow(permissions: Iterable[str]) -> None:
-    """Turn on the tools that need one of `permissions`, and no others. Call it
-    once, after all tools are registered."""
-
-    requested = frozenset(permissions)
+    grants = permissions.parse(specs)
     known = {entry.needs for entry in _STORE.tools.values() if entry.needs}
-    if unknown := requested - known:
-        raise UnknownPermissionError(
+    if unknown := grants.keys() - known:
+        raise permissions.InvalidPermissionError(
             f"unknown permission: {', '.join(sorted(unknown))} "
             f"(the tools need: {', '.join(sorted(known)) or 'none'})"
         )
-    _STORE.allowed = requested
+    for entry in _STORE.tools.values():
+        if entry.needs and grants.get(entry.needs) is not None:
+            _check_can_limit(entry)
+    _STORE.allowed = grants
     _log_tools()
+
+
+def _check_can_limit(entry: ToolEntry) -> None:
+    """Refuse a limit that would not be enforced."""
+
+    if entry.path_params and not entry.path_containers:
+        return
+    if entry.path_containers:
+        reason = f"can't check {', '.join(sorted(entry.path_containers))}"
+    else:
+        reason = "has no Path parameter"
+    raise permissions.InvalidPermissionError(
+        f"{entry.needs} can't be limited to a folder: tool {entry.name} {reason}"
+    )
+
+
+def resolve_paths(entry: ToolEntry, kwargs: Mapping[str, Any]) -> dict[str, Any]:
+    """Turn the tool's `Path` arguments into paths, checked against the folders
+    its permission is limited to. Defaults are checked too: they are used when the
+    model leaves an argument out."""
+
+    folders = _STORE.allowed[entry.needs] if entry.needs else None
+    params = inspect.signature(entry.fn).parameters
+    resolved = dict(kwargs)
+    for name in entry.path_params:
+        value = kwargs.get(name, params[name].default)
+        if value is not None:
+            resolved[name] = permissions.check_path(value, folders)
+    return resolved
 
 
 def _is_allowed(entry: ToolEntry) -> bool:
@@ -412,7 +447,9 @@ def _log_tools() -> None:
         if entry.needs is None:
             logger.info("tool on:  %s (declares no needs)", entry.name)
         elif _is_allowed(entry):
-            logger.info("tool on:  %s (needs %s)", entry.name, entry.needs)
+            folders = _STORE.allowed[entry.needs]
+            limit = f", only in {', '.join(map(str, folders))}" if folders else ""
+            logger.info("tool on:  %s (needs %s%s)", entry.name, entry.needs, limit)
         else:
             logger.info("tool off: %s (needs %s)", entry.name, entry.needs)
 

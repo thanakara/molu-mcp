@@ -281,6 +281,31 @@ def input_schema(fn: Callable[..., Any]) -> JsonSchema:
     return {"type": "object", "properties": props, "required": required}
 
 
+def _mentions_path(tp: Any) -> bool:
+    return tp is pathlib.Path or any(_mentions_path(arg) for arg in get_args(tp))
+
+
+def path_parameters(fn: Callable[..., Any]) -> tuple[frozenset[str], frozenset[str]]:
+    """The parameters of `fn` that are paths, and those that only contain paths.
+
+    `Path` and `Path | None` are paths; `list[Path]` contains them."""
+
+    paths, containers = set(), set()
+    hints = get_type_hints(fn, include_extras=True)
+    for name in inspect.signature(fn).parameters:
+        tp = _unwrap(hints.get(name, Any))
+        if get_origin(tp) in (Union, types.UnionType):
+            members = [_unwrap(arg) for arg in get_args(tp)]
+            members = [arg for arg in members if arg is not type(None)]
+            if len(members) == 1:
+                tp = members[0]
+        if tp is pathlib.Path:
+            paths.add(name)
+        elif _mentions_path(tp):
+            containers.add(name)
+    return frozenset(paths), frozenset(containers)
+
+
 def return_annotation(fn: Callable[..., Any]) -> Any:
     return get_type_hints(fn, include_extras=True).get("return", _EMPTY)
 

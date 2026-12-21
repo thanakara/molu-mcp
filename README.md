@@ -128,11 +128,35 @@ uv run python serve.py --allow database --allow read
 
 Any lowercase name works. The log lists every tool at startup, on or off.
 
+### Folders
+
+`--allow read` lets `readfile` open any file you can. Name a folder to allow only the
+files in it, and repeat the option for more folders:
+
+```bash
+uv run python serve.py --allow read=~/notes --allow read=./docs --allow write=./docs
+```
+
+Relative folders start where the server runs, so use full paths in a client's
+configuration. Paths that leave the folder through `..` or a link are refused.
+
+This works for your own tools too: type the parameter as `Path`. molu checks it before
+the tool runs, and refuses to start if a tool behind that permission has no such parameter.
+
+```python
+@tool(needs="read")
+def count_lines(file: Path) -> int:
+    """Count the lines of a text file."""
+    return len(file.read_text().splitlines())
+```
+
 > [!IMPORTANT]
-> A tool without `needs` is always on, and so are resources and prompts. `needs` is a
-> switch, not a sandbox: molu doesn't check what a tool really does, and an allowed tool
-> can do anything your user account can. Run molu in a container if you allow `shell` or
-> use tools you didn't write.
+> Permissions are switches, not a sandbox. molu checks the arguments a tool is given, not
+> what the tool does with them, and an allowed tool runs with all the rights of your user
+> account. In particular, `shell` can open any file, whatever the folder limits say. Run
+> molu in a container if you allow `shell` or use tools you didn't write.
+>
+> A tool without `needs` is always on, and so are resources and prompts.
 
 ## Adding a resource or a prompt
 
