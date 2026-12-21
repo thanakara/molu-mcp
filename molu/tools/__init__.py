@@ -1,5 +1,5 @@
 """Decorator code runs when the module is imported, so importing here
-triggers the decorators and populates _TOOL_REGISTTRY state"""
+triggers the decorators and populates the registry's `_STORE`"""
 
 # ruff: noqa: F401
 

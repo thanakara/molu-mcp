@@ -2,7 +2,7 @@
 
 .PHONY: help clean clean_pycache lint format test inspect
 
-PY_FILES = molu/ tests/
+PY_FILES = molu/ tests/ examples/ serve.py
 
 help:
 	@echo ""

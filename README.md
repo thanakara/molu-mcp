@@ -21,13 +21,43 @@ molu speaks MCP `2026-07-28` and, for clients that still open with `initialize`,
 older versions back to `2024-11-05`. It picks the protocol per request and keeps no
 sessions.
 
-> **Status:** serving over **Streamable HTTP**. stdio support is next.
+It serves over **stdio**, where the client starts molu itself, and over
+**Streamable HTTP**, where clients connect to a running server.
 
 ## Quickstart
 
 ```bash
 uv sync
-python serve.py
+```
+
+### stdio
+
+Tell your MCP client how to start molu. For Claude Code:
+
+```bash
+claude mcp add molu -- uv run --directory /path/to/molu-mcp python serve.py --stdio
+```
+
+Other clients take the same command in their JSON configuration:
+
+```json
+{
+  "mcpServers": {
+    "molu": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/molu-mcp", "python", "serve.py", "--stdio"]
+    }
+  }
+}
+```
+
+Logs go to stderr. Tools can `print()` freely: anything they or their child processes
+print also goes to stderr, never into the protocol.
+
+### Streamable HTTP
+
+```bash
+uv run python serve.py
 ```
 
 Then connect with the [MCP Inspector](https://github.com/modelcontextprotocol/inspector):
@@ -38,7 +68,7 @@ npx @modelcontextprotocol/inspector
 ```
 
 > [!WARNING]
-> `serve.py` binds to `0.0.0.0`, and the built-in `shell` tool runs any command it is given.
+> Over HTTP, `serve.py` binds to `0.0.0.0`, and the built-in `shell` tool runs any command it is given.
 > Use it only on a trusted network, or change `host` to `127.0.0.1`.
 
 ## Adding a tool
@@ -64,7 +94,8 @@ The tool's name, description and input schema all come from the function: its na
 its docstring and its type hints. Raise an exception to report an error to the model.
 Return a dict, `TypedDict`, dataclass or other non-`str` type to get structured output
 with an `outputSchema`. Use `@tool(isolate=True)` to run each call in its own subprocess
-with a timeout, so a hang or crash can't take the server down.
+with a timeout, so a hang or crash can't take the server down. Over stdio, cancelling
+the request also ends that subprocess.
 
 ## Adding a resource or a prompt
 
