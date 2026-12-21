@@ -71,8 +71,9 @@ Requests from web pages are refused unless the page itself is served from localh
 so a website you visit can't reach your tools through the browser.
 
 > [!WARNING]
-> Over HTTP, `serve.py` binds to `0.0.0.0`, and the built-in `shell` tool runs any command it is given.
-> Use it only on a trusted network, or change `host` to `127.0.0.1`.
+> The built-in `shell` tool runs any command it is given, and molu has no authentication.
+> `serve.py` therefore listens on `127.0.0.1`, so only this machine can connect. Change
+> `host` only on a network you trust.
 
 ## Adding a tool
 
