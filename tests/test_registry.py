@@ -71,21 +71,24 @@ def test_tool_defaults_are_optional_and_annotated_descriptions_win():
     assert entry.input_schema["required"] == ["query"]
 
 
-def test_tool_isolate_default_and_enablable():
-    @tool
-    def plain() -> str:
-        return "plain"
+def test_tool_timeout():
+    def fn() -> str:
+        return ""
 
-    @tool(isolate=True)
-    def isolated() -> str:
-        return "isolated"
+    tool(name="default")(fn)
+    tool(name="short", timeout=0.5)(fn)
+    tool(name="never", timeout=None)(fn)
 
-    assert registry.get_tool("plain").isolate is False
-    assert registry.get_tool("isolated").isolate is True
+    timeouts = {entry.name: entry.timeout for entry in registry.list_tools()}
+    assert timeouts == {"default": 30, "short": 0.5, "never": None}
+
+    for bad in (0, -1):
+        with pytest.raises(ValueError, match="timeout must be more than 0"):
+            tool(name="bad", timeout=bad)(fn)
 
 
 def test_to_mcp_dict_hides_internal_fields():
-    @tool(isolate=True, annotations={"readOnlyHint": True})
+    @tool(timeout=5, annotations={"readOnlyHint": True})
     def shape(x: str) -> str:
         """Dict shape"""
         return x
@@ -175,18 +178,12 @@ def test_invalid_tool_name_raises(bad_name):
             return ""
 
 
-def test_async_tool_registers_but_cannot_be_isolated():
+def test_async_tool_registers():
     @tool
     async def later() -> str:
         return ""
 
     assert registry.get_tool("later") is not None
-
-    with pytest.raises(TypeError, match="isolate=True"):
-
-        @tool(isolate=True)
-        async def isolated() -> str:
-            return ""
 
 
 def test_get_tool_returns_none_for_unknown_tool():

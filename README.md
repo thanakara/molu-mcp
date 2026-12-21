@@ -73,39 +73,44 @@ npx @modelcontextprotocol/inspector
 # Streamable HTTP → http://127.0.0.1:8000/mcp
 ```
 
-Requests from web pages are refused unless the page itself is served from localhost,
-so a website you visit can't reach your tools through the browser.
+Only this machine can connect, because the server listens on `127.0.0.1`. Web pages are
+refused too, unless they are served from localhost, so a website you visit can't reach
+your tools through the browser. molu has no authentication, so keep it that way unless
+you trust everyone on your network.
 
 > [!WARNING]
-> molu has no authentication: anyone who can connect can use every tool you allow, and
-> `shell` runs any command. `serve.py` therefore listens on `127.0.0.1`, so only this
-> machine can connect. Change `host` only on a network you trust.
+> `--allow shell` lets the model run any command as you. Leave it out if you don't need it.
 
 ## Adding a tool
 
 Decorate a function in `molu/tools/` and import its module in `molu/tools/__init__.py`:
 
 ```python
+import random
+
 from molu import tool
 
 
 @tool
-def greet(name: str, excited: bool = False) -> str:
-    """Greet someone by name.
+def roll_dice(sides: int, count: int = 1) -> list[int]:
+    """Roll one or more dice.
 
     Args:
-        name: Who to greet
-        excited: End with an exclamation mark
+        sides: Number of sides on each die
+        count: How many dice to roll
     """
-    return f"Hello, {name}{'!' if excited else '.'}"
+    return [random.randint(1, sides) for _ in range(count)]
 ```
 
 The tool's name, description and input schema all come from the function: its name,
 its docstring and its type hints. Raise an exception to report an error to the model.
 Return a dict, `TypedDict`, dataclass or other non-`str` type to get structured output
-with an `outputSchema`. Use `@tool(isolate=True)` to run each call in its own subprocess
-with a timeout, so a hang or crash can't take the server down. Cancelling a
-request also ends that subprocess.
+with an `outputSchema`.
+
+A call fails after 30 seconds; change that with `@tool(timeout=5)`, or `timeout=None` to
+wait forever. Prefer `async def` for tools that wait for something, such as a network
+request: they stop when they time out or the client cancels. Python can't stop a regular
+function, so that one keeps running in the background and only its result is dropped.
 
 ## Permissions
 
@@ -191,12 +196,12 @@ function as an argument (`{+path}` may also contain `/`). Return `str` for text,
 
 ## Built-in tools
 
-| Tool        | Description           | Needs     | Isolated |
-| ----------- | --------------------- | --------- | :------: |
-| `shell`     | Run a shell command   | `shell`   |    ✓     |
-| `fetch`     | Fetch a URL           | `network` |    ✓     |
-| `readfile`  | Read a file from disk | `read`    |          |
-| `writefile` | Write a file to disk  | `write`   |          |
+| Tool        | Description           | Needs     |
+| ----------- | --------------------- | --------- |
+| `shell`     | Run a shell command   | `shell`   |
+| `fetch`     | Fetch a URL           | `network` |
+| `readfile`  | Read a file from disk | `read`    |
+| `writefile` | Write a file to disk  | `write`   |
 
 ## Architecture
 
@@ -208,7 +213,7 @@ function as an argument (`{+path}` may also contain `/`). Return `str` for text,
 | ----------- | ------------------------------------------------------------------------ |
 | `registry`  | `@tool`, `@resource`, `@prompt`; metadata and schemas from functions     |
 | `schema`    | Type hints and docstrings to JSON Schema                                 |
-| `runner`    | Runs functions off the event loop, or in a subprocess with a timeout     |
+| `runner`    | Runs functions off the event loop, with a timeout                        |
 | `server`    | Transport-agnostic MCP protocol: parsed message in, reply out            |
 | `transport` | Thin adapters that move bytes between the wire and `dispatch()`          |
 | `app`       | Starlette app mounting `/mcp` (Streamable HTTP)                          |

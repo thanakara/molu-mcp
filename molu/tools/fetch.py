@@ -5,16 +5,16 @@ from molu import tool
 
 @tool(
     needs="network",
-    isolate=True,
     annotations={"readOnlyHint": True, "openWorldHint": True},
 )
-def fetch(url: str) -> str:
+async def fetch(url: str) -> str:
     """Fetch a URL and return the response body.
 
     Args:
         url: The URL to fetch
     """
 
-    response = httpx.get(url, timeout=10, follow_redirects=True)
+    async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
+        response = await client.get(url)
     response.raise_for_status()
     return response.text

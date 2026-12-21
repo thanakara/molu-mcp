@@ -15,7 +15,7 @@ import re
 import inspect
 import logging
 
-from typing import Any, TypedDict, overload
+from typing import Any, Final, TypedDict, overload
 from dataclasses import field, dataclass
 from urllib.parse import unquote
 from collections.abc import Mapping, Callable, Iterable
@@ -26,6 +26,8 @@ from molu.schema import JsonSchema
 logger = logging.getLogger(__name__)
 
 type Fn = Callable[..., Any]
+
+DEFAULT_TIMEOUT: Final = 30.0  # seconds
 
 
 class ToolAnnotations(TypedDict, total=False):
@@ -50,13 +52,6 @@ def _base_dict(**fields: Any) -> dict[str, Any]:
     return {k: v for k, v in fields.items() if v not in (None, "")}
 
 
-def _check_isolate(fn: Fn, isolate: bool) -> None:
-    if isolate and inspect.iscoroutinefunction(fn):
-        raise TypeError(
-            f"{fn.__name__}(): isolate=True needs a regular (non-async) function"
-        )
-
-
 ### Tools
 _TOOL_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 _PERMISSION = re.compile(r"^[a-z][a-z0-9_-]*\Z")
@@ -72,7 +67,7 @@ class ToolEntry:
     wrap_output: bool = False
     title: str | None = None
     annotations: ToolAnnotations | None = None
-    isolate: bool = False
+    timeout: float | None = DEFAULT_TIMEOUT
     needs: str | None = None
     path_params: frozenset[str] = frozenset()
     path_containers: frozenset[str] = frozenset()
@@ -250,7 +245,7 @@ def tool[F: Fn](
     title: str | None = None,
     description: str | None = None,
     annotations: ToolAnnotations | None = None,
-    isolate: bool = False,
+    timeout: float | None = DEFAULT_TIMEOUT,
     needs: str | None = None,
 ) -> Callable[[F], F]: ...
 def tool[F: Fn](
@@ -261,22 +256,21 @@ def tool[F: Fn](
     title: str | None = None,
     description: str | None = None,
     annotations: ToolAnnotations | None = None,
-    isolate: bool = False,
+    timeout: float | None = DEFAULT_TIMEOUT,
     needs: str | None = None,
 ) -> F | Callable[[F], F]:
     """Register a function as an MCP tool. Use bare (`@tool`) or with options.
 
     The input schema comes from the parameters' type hints; the output schema
     from the return type (see `schema.output_schema`). Raise an exception to
-    report a tool error to the model. `isolate=True` runs each call in its own
-    subprocess with a timeout; the function must then be defined at module level.
+    report a tool error to the model. A call that takes longer than `timeout`
+    seconds fails; None waits forever.
     `needs="shell"` keeps the tool off until the server allows `shell`; any
     lowercase name works. A tool without `needs` is always on. Type file and folder
     parameters as `Path`, so that `needs` can be limited to folders.
     """
 
     def register(fn: F) -> F:
-        _check_isolate(fn, isolate)
         tool_name = fn.__name__ if name is None else name
         if not _TOOL_NAME.match(tool_name):
             raise ValueError(
@@ -287,6 +281,8 @@ def tool[F: Fn](
                 f"{fn.__name__}(): needs={needs!r} must be a lowercase name such "
                 "as 'shell'"
             )
+        if timeout is not None and timeout <= 0:
+            raise ValueError(f"{fn.__name__}(): timeout must be more than 0 seconds")
         output, wrapped = schema.output_schema(fn)
         path_params, path_containers = schema.path_parameters(fn)
         entry = ToolEntry(
@@ -298,7 +294,7 @@ def tool[F: Fn](
             output_schema=output,
             wrap_output=wrapped,
             annotations=annotations,
-            isolate=isolate,
+            timeout=timeout,
             needs=needs,
             path_params=path_params,
             path_containers=path_containers,

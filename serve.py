@@ -1,10 +1,12 @@
 """Entrypoint — Streamable HTTP by default, stdio with --stdio"""
 
 import argparse
-import multiprocessing
+
+import uvicorn
 
 from molu import registry, permissions
 from molu.logging import setup_logging
+from molu.transport import stdio as stdio_transport
 
 
 def main() -> None:
@@ -25,10 +27,6 @@ def main() -> None:
     args = parser.parse_args()
 
     setup_logging()
-    multiprocessing.set_start_method(
-        "spawn"
-    )  # ensure subprocesses start clean on all platforms
-
     try:
         serve(stdio=args.stdio, allow=args.allow)
     except permissions.InvalidPermissionError as e:
@@ -36,16 +34,12 @@ def main() -> None:
 
 
 def serve(*, stdio: bool, allow: list[str]) -> None:
-    # Imported only when needed: every isolated tool call starts a process that
-    # imports this file again, and should not load a whole server with it.
     if stdio:
-        from molu.transport import stdio as stdio_transport  # noqa: PLC0415
-
         stdio_transport.run(allow)
         return
 
-    import uvicorn  # noqa: PLC0415
-
+    # Not at the top: this imports the tools, and anything they print while loading
+    # would end up in the stdio transport's replies.
     from molu.app import app  # noqa: PLC0415
 
     registry.allow(allow)

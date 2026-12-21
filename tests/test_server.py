@@ -1,7 +1,6 @@
 """server.dispatch(): parsed JSON-RPC in, Reply out. No transport, no network.
 
-Tools defined here are not isolated, so they run in a worker thread through the
-real runner; nothing is mocked."""
+Tools defined here run through the real runner; nothing is mocked."""
 
 import asyncio
 

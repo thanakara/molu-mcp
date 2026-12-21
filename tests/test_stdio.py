@@ -8,10 +8,8 @@ import io
 import os
 import sys
 import json
-import time
 import threading
 import subprocess
-import multiprocessing
 
 from pathlib import Path
 from contextlib import contextmanager
@@ -19,7 +17,7 @@ from contextlib import contextmanager
 import anyio
 import pytest
 
-from molu import tool, runner, registry
+from molu import tool, registry
 from molu.transport import stdio
 
 ROOT = Path(__file__).parent.parent
@@ -241,36 +239,6 @@ def test_invalid_cancellations_are_ignored(peer):
     peer.send(request("ping"))
 
     assert [r["id"] for r in peer.finish()] == [1]
-
-
-def _sleep(seconds: float) -> None:
-    time.sleep(seconds)
-
-
-@pytest.mark.slow
-def test_cancelling_an_isolated_tool_kills_its_process(clean_registry):
-    tool(isolate=True)(_sleep)
-    entry = registry.get_tool("_sleep")
-
-    async def main():
-        with anyio.move_on_after(1) as scope:
-            await runner.run(entry, {"seconds": 30})
-        return scope.cancelled_caught
-
-    start = time.monotonic()
-    assert anyio.run(main)
-    assert time.monotonic() - start < 10
-    assert multiprocessing.active_children() == []
-
-
-@pytest.mark.slow
-def test_isolated_tool_still_times_out(clean_registry):
-    tool(isolate=True)(_sleep)
-    entry = registry.get_tool("_sleep")
-
-    with pytest.raises(runner.ToolError, match="timed out after 0.5s"):
-        anyio.run(runner.run, entry, {"seconds": 30}, 0.5)
-    assert multiprocessing.active_children() == []
 
 
 ### Shutdown

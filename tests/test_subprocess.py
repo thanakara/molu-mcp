@@ -1,11 +1,7 @@
-"""~ E2E subprocess tests ~
+"""~ E2E tests ~
 
-These use a real server in a real subprocess to verify that `runner.py` correctly
-isolates tool execution via multiprocessing. `TestClient` cannot test this — it runs
-in-process and the subprocess behavior (timeouts, isolation, process death)
-only manifests with a real server.
-NOTE: A pytest marker is appropriate here --.
-"""
+The built-in tools through a real server in a real subprocess: `TestClient` runs
+in-process and never goes through uvicorn."""
 
 import httpx
 import pytest
@@ -36,10 +32,8 @@ def _request(method, params, id=1):
 
 
 @pytest.mark.slow
-def test_shell_runs_in_subprocess(socket_temp_enable, molu_server, server_port):
-    """This makes sense against a real server — the full chain is:
-    http->dispatch->runner._run_in_subprocess->Process->_worker->shell->JSON result
-    """
+def test_shell(socket_temp_enable, molu_server, server_port):
+    """The full chain: http -> dispatch -> runner -> shell -> JSON result"""
 
     response = httpx.post(
         _url(server_port),
@@ -61,10 +55,8 @@ def test_shell_runs_in_subprocess(socket_temp_enable, molu_server, server_port):
 
 
 @pytest.mark.slow
-def test_isolated_tool_isolated_from_server(
-    socket_temp_enable, molu_server, server_port
-):
-    """Does a crashing tool bring donw the server?"""
+def test_failing_command_is_a_tool_error(socket_temp_enable, molu_server, server_port):
+    """A failing command must not bring down the server"""
 
     response = httpx.post(
         _url(server_port),
@@ -88,12 +80,8 @@ def test_isolated_tool_isolated_from_server(
 
 
 @pytest.mark.slow
-def test_non_isolated_tool_runs_directly(socket_temp_enable, molu_server, server_port):
-    """`readfile` runs directly (isolate=False) and returns file content.
-
-    Verifies `runner._run`_direct is used for non-isolated tools —
-    no subprocess overhead, result still correct.
-    """
+def test_readfile(socket_temp_enable, molu_server, server_port):
+    """A regular (non-async) tool, which runs in a worker thread"""
     import os  # noqa: PLC0415
     import tempfile  # noqa: PLC0415
 

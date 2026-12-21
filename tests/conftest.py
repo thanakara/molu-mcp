@@ -46,7 +46,6 @@ def molu_server(server_port: int) -> Generator[None, None, None]:
     proc = multiprocessing.get_context("spawn").Process(
         target=run_server,
         kwargs={"server_port": server_port},
-        daemon=False,  # cannot spawn children if daemon=true
     )
     proc.start()
 
