@@ -261,6 +261,53 @@ def test_resource_template_matches_and_passes_variables():
     assert registry.find_resource("notes://work") is None
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "..%2F..%2Fsecret",
+        "a%2fb",
+        "..%5Csecret",
+        "..\\secret",
+        "..",
+        "%2E%2e",
+        ".",
+        "%00",
+    ],
+)
+def test_template_variable_is_one_path_segment(value):
+    @resource("notes://{name}")
+    def note(name: str) -> str:
+        return name
+
+    assert registry.find_resource(f"notes://{value}") is None
+
+
+@pytest.mark.parametrize(
+    ("value", "name"),
+    [
+        ("..hidden", "..hidden"),
+        ("a..b", "a..b"),
+        ("%252F", "%2F"),
+        ("caf%C3%A9", "café"),
+    ],
+)
+def test_harmless_template_values_still_match(value, name):
+    @resource("notes://{name}")
+    def note(name: str) -> str:
+        return name
+
+    assert registry.find_resource(f"notes://{value}")[1] == {"name": name}
+
+
+def test_reserved_template_variable_may_contain_slashes():
+    @resource("files://{+path}")
+    def file(path: str) -> str:
+        return path
+
+    for uri in ("files://a/b", "files://a%2Fb"):
+        assert registry.find_resource(uri)[1] == {"path": "a/b"}
+
+
 def test_fixed_resource_wins_over_template():
     @resource("notes://{name}")
     def any_note(name: str) -> str:

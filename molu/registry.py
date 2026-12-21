@@ -144,8 +144,9 @@ class ResourceEntry:
 class ResourceTemplateEntry(ResourceEntry):
     """A family of resources described by an RFC 6570 URI template.
 
-    `{name}` matches one path segment; `{+name}` also matches `/`. Each variable
-    is passed to `fn` as a keyword argument of the same name."""
+    `{name}` matches one path segment, also after decoding: `%2F` and `..` don't
+    match. `{+name}` matches anything.
+    Each variable is passed to `fn` as a keyword argument of the same name."""
 
     pattern: re.Pattern[str]
 
@@ -162,7 +163,15 @@ class ResourceTemplateEntry(ResourceEntry):
         found = self.pattern.fullmatch(uri)
         if found is None:
             return None
-        return {k: unquote(v) for k, v in found.groupdict().items()}
+        variables = {k: unquote(v) for k, v in found.groupdict().items()}
+        for reserved, name in _TEMPLATE_VAR.findall(self.uri):
+            if not reserved and not _is_segment(variables[name]):
+                return None
+        return variables
+
+
+def _is_segment(value: str) -> bool:
+    return value not in (".", "..") and not any(c in value for c in "/\\\0")
 
 
 def _compile_template(uri_template: str, fn: Fn) -> re.Pattern[str]:

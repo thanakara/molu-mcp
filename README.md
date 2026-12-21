@@ -190,9 +190,11 @@ def review(code: str, language: str = "python") -> list[Message]:
 ```
 
 A resource with `{variables}` in its URI is a template: each variable is passed to the
-function as an argument (`{+path}` may also contain `/`). Return `str` for text,
-`bytes` for binary data, or anything JSON-compatible. A prompt returns a `str`, a
-`Message` or a list of them. Any of these functions may be `async def`.
+function as an argument. `{name}` is always a single name: values with a slash or `..`
+don't match. `{+path}` accepts anything, including `../`, so check it before you open a
+file with it. Return `str` for text, `bytes` for binary data, or anything
+JSON-compatible. A prompt returns a `str`, a `Message` or a list of them. Any of these
+functions may be `async def`.
 
 ## Built-in tools
 
