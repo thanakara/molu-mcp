@@ -97,8 +97,8 @@ The tool's name, description and input schema all come from the function: its na
 its docstring and its type hints. Raise an exception to report an error to the model.
 Return a dict, `TypedDict`, dataclass or other non-`str` type to get structured output
 with an `outputSchema`. Use `@tool(isolate=True)` to run each call in its own subprocess
-with a timeout, so a hang or crash can't take the server down. Over stdio, cancelling
-the request also ends that subprocess.
+with a timeout, so a hang or crash can't take the server down. Cancelling a
+request also ends that subprocess.
 
 ## Adding a resource or a prompt
 

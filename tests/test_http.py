@@ -3,12 +3,18 @@
 Protocol details are covered in test_server.py; these tests check what is
 specific to HTTP: status codes, content types and empty bodies."""
 
+import time
 import base64
+import threading
 
+import anyio
+import httpx
 import pytest
+import uvicorn
 
 from starlette.testclient import TestClient
 
+from molu import tool, registry
 from molu.app import app
 
 # On Windows every asyncio event loop wakes itself through a loopback socket
@@ -283,3 +289,66 @@ def test_other_origins_are_403(origin):
     assert _error(response) == (403, -32600)
     assert "id" not in response.json()
     assert client.get("/mcp", headers=headers).status_code == 403
+
+
+### Disconnects
+@pytest.fixture
+def live_url(server_port, monkeypatch):
+    """A real uvicorn in a thread, so the test can see what its tools do."""
+
+    monkeypatch.setattr(registry, "_STORE", registry._Store())
+    server = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=server_port, log_level="error")
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 5
+    while not server.started:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+    yield f"http://127.0.0.1:{server_port}/mcp"
+
+    server.should_exit = True
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("is_modern", "expected"), [(True, "cancelled"), (False, "finished")]
+)
+def test_disconnect_cancels_only_modern_requests(live_url, is_modern, expected):
+    outcome, done = [], threading.Event()
+
+    @tool
+    async def slow() -> str:
+        try:
+            await anyio.sleep(1)
+            outcome.append("finished")
+        except anyio.get_cancelled_exc_class():
+            outcome.append("cancelled")
+            raise
+        finally:
+            done.set()
+        return "too late"
+
+    params, headers = {"name": "slow"}, {}
+    if is_modern:
+        params["_meta"] = MODERN_META
+        headers = {
+            "MCP-Protocol-Version": "2026-07-28",
+            "Mcp-Method": "tools/call",
+            "Mcp-Name": "slow",
+        }
+    with pytest.raises(httpx.ReadTimeout):
+        httpx.post(
+            live_url,
+            json=_request("tools/call", params),
+            headers=headers,
+            timeout=0.4,
+        )
+
+    assert done.wait(5)
+    assert outcome == [expected]
+    assert httpx.post(live_url, json=_request("ping")).json()["result"] == {}

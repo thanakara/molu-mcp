@@ -145,10 +145,10 @@ class Request:
     modern: bool
 
 
-def modern_version(message: Mapping[str, Any]) -> str | None:
+def modern_version(message: Any) -> str | None:
     """The `_meta` protocol version of a modern request, or None if legacy."""
 
-    params = message.get("params")
+    params = message.get("params") if isinstance(message, Mapping) else None
     if not isinstance(params, Mapping):
         return None
     meta = params.get("_meta")

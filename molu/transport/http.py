@@ -6,7 +6,10 @@ empty body. GET and DELETE are answered 405 by the router.
 
 Modern (2026-07-28) requests repeat parts of the body in headers, so that proxies
 can route them without parsing JSON. The two must agree, or a proxy and molu
-would act on different requests. Legacy requests only have a version header."""
+would act on different requests. Legacy requests only have a version header.
+
+A modern client cancels a request by disconnecting. A legacy client's request runs
+to its end even if the connection is lost."""
 
 import json
 import base64
@@ -16,6 +19,8 @@ import binascii
 from typing import Any, Final
 from urllib.parse import urlsplit
 from collections.abc import Mapping
+
+import anyio
 
 from starlette.types import Send, Scope, ASGIApp, Receive
 from starlette.requests import Request
@@ -142,6 +147,29 @@ def check_headers(headers: Headers, message: Any) -> None:
             _expect("Mcp-Name", decoded, expected)
 
 
+### Cancellation
+async def _dispatch_until_disconnect(
+    request: Request, message: Any
+) -> server.Reply | None:
+    """Like `server.dispatch`, but cancelled when the client disconnects. Returns
+    None then: there is nobody left to answer."""
+
+    reply: server.Reply | None = None
+    async with anyio.create_task_group() as tasks:
+
+        async def watch() -> None:
+            # the body was read, so the only message left is the disconnect
+            while (await request.receive())["type"] != "http.disconnect":
+                pass
+            logger.info("http client disconnected, request cancelled")
+            tasks.cancel_scope.cancel()
+
+        tasks.start_soon(watch)
+        reply = await server.dispatch(message)
+        tasks.cancel_scope.cancel()  # stop watching
+    return reply
+
+
 ### Endpoint
 async def mcp(request: Request) -> Response:
     try:
@@ -161,7 +189,10 @@ async def mcp(request: Request) -> Response:
         logger.warning("http refused %s: %s", method, e)
         reply = server.error_reply(message.get("id"), e)
     else:
-        reply = await server.dispatch(message)
+        if server.modern_version(message) in server.MODERN_VERSIONS:
+            reply = await _dispatch_until_disconnect(request, message)
+        else:
+            reply = await server.dispatch(message)
     if reply is None:
         return Response(status_code=202)
 
