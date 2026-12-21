@@ -124,6 +124,18 @@ def parse_error() -> Reply:
     return error_reply(None, McpError(PARSE_ERROR, "Parse error"))
 
 
+def unsupported_version(requested: str) -> McpError:
+    return McpError(
+        UNSUPPORTED_PROTOCOL_VERSION,
+        "Unsupported protocol version",
+        {"supported": list(SUPPORTED_VERSIONS), "requested": requested},
+    )
+
+
+def missing_meta(field: str) -> McpError:
+    return McpError(INVALID_PARAMS, f"Missing _meta field {field}")
+
+
 ### Requests
 @dataclass(frozen=True)
 class Request:
@@ -148,16 +160,10 @@ def modern_version(message: Mapping[str, Any]) -> str | None:
 
 def _check_modern(params: Mapping[str, Any], version: str) -> None:
     if version not in MODERN_VERSIONS:
-        raise McpError(
-            UNSUPPORTED_PROTOCOL_VERSION,
-            "Unsupported protocol version",
-            {"supported": list(SUPPORTED_VERSIONS), "requested": version},
-        )
+        raise unsupported_version(version)
     capabilities = params["_meta"].get(META_CLIENT_CAPABILITIES)
     if not isinstance(capabilities, Mapping):
-        raise McpError(
-            INVALID_PARAMS, f"Missing _meta field {META_CLIENT_CAPABILITIES}"
-        )
+        raise missing_meta(META_CLIENT_CAPABILITIES)
 
 
 def _string_param(params: Mapping[str, Any], key: str) -> str:
@@ -355,10 +361,7 @@ async def _handle(message: Mapping[str, Any]) -> Reply:
     )
     if method == "server/discover" and not modern:
         # modern-only method: a request without _meta is malformed, not legacy
-        missing = McpError(
-            INVALID_PARAMS, f"Missing _meta field {META_PROTOCOL_VERSION}"
-        )
-        return error_reply(id, missing)
+        return error_reply(id, missing_meta(META_PROTOCOL_VERSION))
 
     try:
         if not isinstance(params, Mapping):

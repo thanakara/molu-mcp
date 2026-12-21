@@ -67,6 +67,9 @@ npx @modelcontextprotocol/inspector
 # Streamable HTTP → http://127.0.0.1:8000/mcp
 ```
 
+Requests from web pages are refused unless the page itself is served from localhost,
+so a website you visit can't reach your tools through the browser.
+
 > [!WARNING]
 > Over HTTP, `serve.py` binds to `0.0.0.0`, and the built-in `shell` tool runs any command it is given.
 > Use it only on a trusted network, or change `host` to `127.0.0.1`.
