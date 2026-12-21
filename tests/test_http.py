@@ -23,6 +23,13 @@ pytestmark = [pytest.mark.enable_socket, pytest.mark.allow_hosts(["127.0.0.1"])]
 
 client = TestClient(app)
 
+
+@pytest.fixture(autouse=True)
+def allow_builtin_tools(monkeypatch):
+    everything = frozenset({"shell", "read", "write", "network"})
+    monkeypatch.setattr(registry._STORE, "allowed", everything)
+
+
 MODERN_META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
     "io.modelcontextprotocol/clientCapabilities": {},

@@ -3,7 +3,11 @@ import subprocess
 from molu import tool
 
 
-@tool(isolate=True, annotations={"destructiveHint": True, "openWorldHint": True})
+@tool(
+    needs="shell",
+    isolate=True,
+    annotations={"destructiveHint": True, "openWorldHint": True},
+)
 def shell(command: str) -> str:
     """Run a shell command and return its standard output.
 

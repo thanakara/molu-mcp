@@ -35,8 +35,11 @@ uv sync
 Tell your MCP client how to start molu. For Claude Code:
 
 ```bash
-claude mcp add molu -- uv run --directory /path/to/molu-mcp python serve.py --stdio
+claude mcp add molu -- uv run --directory /path/to/molu-mcp python serve.py --stdio --allow shell
 ```
+
+The built-in tools are off until you allow them. `--allow shell` turns on the `shell`
+tool; see [Permissions](#permissions) for the others.
 
 Other clients take the same command in their JSON configuration:
 
@@ -45,7 +48,10 @@ Other clients take the same command in their JSON configuration:
   "mcpServers": {
     "molu": {
       "command": "uv",
-      "args": ["run", "--directory", "/path/to/molu-mcp", "python", "serve.py", "--stdio"]
+      "args": [
+        "run", "--directory", "/path/to/molu-mcp",
+        "python", "serve.py", "--stdio", "--allow", "shell"
+      ]
     }
   }
 }
@@ -57,7 +63,7 @@ print also goes to stderr, never into the protocol.
 ### Streamable HTTP
 
 ```bash
-uv run python serve.py
+uv run python serve.py --allow shell
 ```
 
 Then connect with the [MCP Inspector](https://github.com/modelcontextprotocol/inspector):
@@ -71,9 +77,9 @@ Requests from web pages are refused unless the page itself is served from localh
 so a website you visit can't reach your tools through the browser.
 
 > [!WARNING]
-> The built-in `shell` tool runs any command it is given, and molu has no authentication.
-> `serve.py` therefore listens on `127.0.0.1`, so only this machine can connect. Change
-> `host` only on a network you trust.
+> molu has no authentication: anyone who can connect can use every tool you allow, and
+> `shell` runs any command. `serve.py` therefore listens on `127.0.0.1`, so only this
+> machine can connect. Change `host` only on a network you trust.
 
 ## Adding a tool
 
@@ -100,6 +106,33 @@ Return a dict, `TypedDict`, dataclass or other non-`str` type to get structured 
 with an `outputSchema`. Use `@tool(isolate=True)` to run each call in its own subprocess
 with a timeout, so a hang or crash can't take the server down. Cancelling a
 request also ends that subprocess.
+
+## Permissions
+
+You write the tools, but the model picks their arguments, and a web page or file it has
+just read can influence that choice. So a tool that could do harm says what it `needs`:
+
+```python
+@tool(needs="database")
+def query(sql: str) -> list[dict[str, str]]:
+    """Run a query."""
+    ...
+```
+
+It stays off until you allow that permission when you start the server. Until then,
+clients can neither see it nor call it. Repeat `--allow` for more than one:
+
+```bash
+uv run python serve.py --allow database --allow read
+```
+
+Any lowercase name works. The log lists every tool at startup, on or off.
+
+> [!IMPORTANT]
+> A tool without `needs` is always on, and so are resources and prompts. `needs` is a
+> switch, not a sandbox: molu doesn't check what a tool really does, and an allowed tool
+> can do anything your user account can. Run molu in a container if you allow `shell` or
+> use tools you didn't write.
 
 ## Adding a resource or a prompt
 
@@ -134,12 +167,12 @@ function as an argument (`{+path}` may also contain `/`). Return `str` for text,
 
 ## Built-in tools
 
-| Tool        | Description           | Isolated |
-| ----------- | --------------------- | :------: |
-| `shell`     | Run a shell command   |    ✓     |
-| `fetch`     | Fetch a URL           |    ✓     |
-| `readfile`  | Read a file from disk |          |
-| `writefile` | Write a file to disk  |          |
+| Tool        | Description           | Needs     | Isolated |
+| ----------- | --------------------- | --------- | :------: |
+| `shell`     | Run a shell command   | `shell`   |    ✓     |
+| `fetch`     | Fetch a URL           | `network` |    ✓     |
+| `readfile`  | Read a file from disk | `read`    |          |
+| `writefile` | Write a file to disk  | `write`   |          |
 
 ## Architecture
 

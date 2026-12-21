@@ -13,13 +13,14 @@ import logging
 import threading
 
 from typing import Any, Final, BinaryIO
+from collections.abc import Iterable
 
 import anyio
 import anyio.to_thread
 
 from anyio.abc import TaskGroup
 
-from molu import server
+from molu import server, registry
 
 logger = logging.getLogger(__name__)
 
@@ -143,13 +144,16 @@ def _claim_stdio() -> tuple[BinaryIO, BinaryIO]:
     return stdin, stdout
 
 
-def run() -> None:
-    """Serve on this process's stdin and stdout. Returns when the client is done."""
+def run(allow: Iterable[str] = ()) -> None:
+    """Serve on this process's stdin and stdout, with the tools that `allow` turns
+    on. Returns when the client is done."""
 
     stdin, stdout = _claim_stdio()
 
     # after claiming stdout: importing user code may print
     import molu.tools  # noqa: PLC0415, F401 — trigger @tool
+
+    registry.allow(allow)
 
     try:
         anyio.run(serve, stdin, stdout)

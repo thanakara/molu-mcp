@@ -5,18 +5,24 @@
     @prompt      → prompts/list, prompts/get
 
 Names, descriptions and schemas are read from the function itself: its name,
-its docstring and its type hints. Keyword arguments override any of them."""
+its docstring and its type hints. Keyword arguments override any of them.
+
+A tool can declare a permission it `needs`. It then stays off, as if it did not
+exist, until whoever starts the server allows that permission."""
 
 import re
 import inspect
+import logging
 
 from typing import Any, TypedDict, overload
 from dataclasses import field, dataclass
 from urllib.parse import unquote
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from molu import schema, content
 from molu.schema import JsonSchema
+
+logger = logging.getLogger(__name__)
 
 type Fn = Callable[..., Any]
 
@@ -52,6 +58,7 @@ def _check_isolate(fn: Fn, isolate: bool) -> None:
 
 ### Tools
 _TOOL_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+_PERMISSION = re.compile(r"^[a-z][a-z0-9_-]*\Z")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -65,10 +72,11 @@ class ToolEntry:
     title: str | None = None
     annotations: ToolAnnotations | None = None
     isolate: bool = False
+    needs: str | None = None
 
     def to_mcp_dict(self) -> dict[str, Any]:
         """Serialize to the MCP `Tool` shape for tools/list. Internal fields
-        (`fn`, `isolate`, `wrap_output`) are never exposed."""
+        (`fn`, `isolate`, `needs`, `wrap_output`) are never exposed."""
 
         return _base_dict(
             name=self.name,
@@ -217,6 +225,7 @@ class _Store:
     resources: dict[str, ResourceEntry] = field(default_factory=dict)
     templates: dict[str, ResourceTemplateEntry] = field(default_factory=dict)
     prompts: dict[str, PromptEntry] = field(default_factory=dict)
+    allowed: frozenset[str] = frozenset()
 
 
 _STORE = _Store()
@@ -239,6 +248,7 @@ def tool[F: Fn](
     description: str | None = None,
     annotations: ToolAnnotations | None = None,
     isolate: bool = False,
+    needs: str | None = None,
 ) -> Callable[[F], F]: ...
 def tool[F: Fn](
     fn: F | None = None,
@@ -249,6 +259,7 @@ def tool[F: Fn](
     description: str | None = None,
     annotations: ToolAnnotations | None = None,
     isolate: bool = False,
+    needs: str | None = None,
 ) -> F | Callable[[F], F]:
     """Register a function as an MCP tool. Use bare (`@tool`) or with options.
 
@@ -256,6 +267,8 @@ def tool[F: Fn](
     from the return type (see `schema.output_schema`). Raise an exception to
     report a tool error to the model. `isolate=True` runs each call in its own
     subprocess with a timeout; the function must then be defined at module level.
+    `needs="shell"` keeps the tool off until the server allows `shell`; any
+    lowercase name works. A tool without `needs` is always on.
     """
 
     def register(fn: F) -> F:
@@ -264,6 +277,11 @@ def tool[F: Fn](
         if not _TOOL_NAME.match(tool_name):
             raise ValueError(
                 f"tool name {tool_name!r} must be 1-128 characters of A-Z a-z 0-9 _ - ."
+            )
+        if needs is not None and not _PERMISSION.match(needs):
+            raise ValueError(
+                f"{fn.__name__}(): needs={needs!r} must be a lowercase name such "
+                "as 'shell'"
             )
         output, wrapped = schema.output_schema(fn)
         entry = ToolEntry(
@@ -276,6 +294,7 @@ def tool[F: Fn](
             wrap_output=wrapped,
             annotations=annotations,
             isolate=isolate,
+            needs=needs,
         )
         _add(_STORE.tools, tool_name, entry, "tool")
         return fn
@@ -362,13 +381,54 @@ def prompt[F: Fn](
     return register(fn) if fn is not None else register
 
 
+### Permissions
+class UnknownPermissionError(ValueError):
+    """Allowed a permission that no tool needs: most likely a typo."""
+
+
+def allow(permissions: Iterable[str]) -> None:
+    """Turn on the tools that need one of `permissions`, and no others. Call it
+    once, after all tools are registered."""
+
+    requested = frozenset(permissions)
+    known = {entry.needs for entry in _STORE.tools.values() if entry.needs}
+    if unknown := requested - known:
+        raise UnknownPermissionError(
+            f"unknown permission: {', '.join(sorted(unknown))} "
+            f"(the tools need: {', '.join(sorted(known)) or 'none'})"
+        )
+    _STORE.allowed = requested
+    _log_tools()
+
+
+def _is_allowed(entry: ToolEntry) -> bool:
+    return entry.needs is None or entry.needs in _STORE.allowed
+
+
+def _log_tools() -> None:
+    """Say which tools are on, so that a missing `needs` gets noticed."""
+
+    for entry in _STORE.tools.values():
+        if entry.needs is None:
+            logger.info("tool on:  %s (declares no needs)", entry.name)
+        elif _is_allowed(entry):
+            logger.info("tool on:  %s (needs %s)", entry.name, entry.needs)
+        else:
+            logger.info("tool off: %s (needs %s)", entry.name, entry.needs)
+
+
 ### Lookups
 def get_tool(name: str) -> ToolEntry | None:
-    return _STORE.tools.get(name)
+    """The tool, or None if it doesn't exist or isn't allowed."""
+
+    entry = _STORE.tools.get(name)
+    return entry if entry is not None and _is_allowed(entry) else None
 
 
 def list_tools() -> list[ToolEntry]:
-    return list(_STORE.tools.values())
+    """The tools that are allowed."""
+
+    return [entry for entry in _STORE.tools.values() if _is_allowed(entry)]
 
 
 def list_resources() -> list[ResourceEntry]:

@@ -3,6 +3,7 @@
 import argparse
 import multiprocessing
 
+from molu import registry
 from molu.logging import setup_logging
 
 
@@ -13,6 +14,13 @@ def main() -> None:
         action="store_true",
         help="talk to one client over stdin/stdout instead of serving HTTP",
     )
+    parser.add_argument(
+        "--allow",
+        metavar="PERMISSION",
+        action="append",
+        default=[],
+        help="turn on the tools that need this permission, e.g. shell; repeatable",
+    )
     args = parser.parse_args()
 
     setup_logging()
@@ -20,18 +28,28 @@ def main() -> None:
         "spawn"
     )  # ensure subprocesses start clean on all platforms
 
+    try:
+        serve(stdio=args.stdio, allow=args.allow)
+    except registry.UnknownPermissionError as e:
+        parser.error(str(e))
+
+
+def serve(*, stdio: bool, allow: list[str]) -> None:
     # Imported only when needed: every isolated tool call starts a process that
     # imports this file again, and should not load a whole server with it.
-    if args.stdio:
-        from molu.transport import stdio  # noqa: PLC0415
+    if stdio:
+        from molu.transport import stdio as stdio_transport  # noqa: PLC0415
 
-        stdio.run()
+        stdio_transport.run(allow)
         return
 
     import uvicorn  # noqa: PLC0415
 
+    from molu.app import app  # noqa: PLC0415
+
+    registry.allow(allow)
     uvicorn.run(
-        "molu.app:app",
+        app,
         host="127.0.0.1",  # this machine only: the tools have no authentication
         port=8000,
         reload=False,

@@ -69,7 +69,7 @@ jobs:
       - run: uv sync --locked
       - name: Start molu
         run: |
-          nohup uv run python -m uvicorn molu.app:app --host 127.0.0.1 --port 8000 > server.log 2>&1 &
+          nohup uv run python serve.py --allow shell > server.log 2>&1 &
           for _ in $(seq 1 30); do
             curl -sf -o /dev/null "$MCP_URL" -H 'content-type: application/json' \
               -d '{"jsonrpc":"2.0","id":1,"method":"ping"}' && exit 0
@@ -81,7 +81,7 @@ jobs:
         run: |
           inspect() { npx -y "$INSPECTOR" --cli "$MCP_URL" --transport http "$@"; }
           inspect --method tools/list | tee tools.json
-          jq -e 'any(.tools[]; .name == "shell")' tools.json
+          jq -e '[.tools[].name] == ["shell"]' tools.json
           inspect --method resources/list
           inspect --method resources/templates/list
           inspect --method prompts/list
@@ -89,7 +89,7 @@ jobs:
           jq -e '.content[0].text == "hello"' call.json
       - name: List and call over stdio
         run: |
-          inspect() { npx -y "$INSPECTOR" --cli uv run python serve.py --stdio "$@"; }
+          inspect() { npx -y "$INSPECTOR" --cli uv run python serve.py --stdio --allow shell "$@"; }
           inspect --method tools/list | tee tools.json
           jq -e 'any(.tools[]; .name == "shell")' tools.json
           inspect --method tools/call --tool-name shell --tool-arg command="echo hello" | tee call.json

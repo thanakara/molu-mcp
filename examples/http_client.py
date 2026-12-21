@@ -1,3 +1,5 @@
+"""Talk to a running server. Start it first: `python serve.py --allow shell`"""
+
 import json
 
 from typing import Any

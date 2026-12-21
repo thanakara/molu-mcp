@@ -316,20 +316,32 @@ def test_closed_stdout_shuts_down(clean_registry):
 ### The real process
 @pytest.mark.slow
 def test_serve_script_end_to_end():
-    with process("serve.py", "--stdio") as (proc, peer):
+    with process("serve.py", "--stdio", "--allow", "shell") as (proc, peer):
         peer.send(request("initialize", {"protocolVersion": "2025-11-25"}))
         assert peer.receive()["result"]["serverInfo"]["name"] == "molu"
 
         peer.send(request("tools/list"))
-        names = {t["name"] for t in peer.receive()["result"]["tools"]}
-        assert {"shell", "readfile", "writefile", "fetch"} <= names
+        names = [t["name"] for t in peer.receive()["result"]["tools"]]
+        assert names == ["shell"]
 
         peer.send(call("shell", command="echo MOLU"))
         assert text(peer.receive()) == "MOLU"
 
         assert peer.finish() == []
         assert proc.wait(timeout=5) == 0
-        assert "tools/call" in proc.stderr.read().decode("utf-8")
+        log = proc.stderr.read().decode("utf-8")
+    assert "tools/call" in log
+    assert "tool on:  shell (needs shell)" in log
+    assert "tool off: writefile (needs write)" in log
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("transport", [["--stdio"], []], ids=["stdio", "http"])
+def test_serve_script_refuses_an_unknown_permission(transport):
+    with process("serve.py", *transport, "--allow", "shel") as (proc, peer):
+        assert proc.wait(timeout=10) == 2
+        assert peer.stdout.read() == b""
+        assert "unknown permission: shel" in proc.stderr.read().decode("utf-8")
 
 
 NOISY = """

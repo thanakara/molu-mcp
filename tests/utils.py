@@ -2,6 +2,7 @@ import time
 
 import uvicorn
 
+from molu import registry
 from molu.app import app
 
 
@@ -18,6 +19,7 @@ def run_server(server_port: int) -> None:
     - the probe checks the port from outside, this guard checks the flag from inside.
     """
 
+    registry.allow(["shell", "read"])
     server = uvicorn.Server(
         config=uvicorn.Config(
             app=app,

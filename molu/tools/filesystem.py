@@ -3,7 +3,7 @@ from pathlib import Path
 from molu import tool
 
 
-@tool(annotations={"readOnlyHint": True})
+@tool(needs="read", annotations={"readOnlyHint": True})
 def readfile(path: str) -> str:
     """Read the contents of a text file.
 
@@ -17,7 +17,10 @@ def readfile(path: str) -> str:
     return p.read_text()
 
 
-@tool(annotations={"destructiveHint": True, "idempotentHint": True})
+@tool(
+    needs="write",
+    annotations={"destructiveHint": True, "idempotentHint": True},
+)
 def writefile(path: str, content: str) -> str:
     """Write content to a text file, creating it and its folders if needed.
 
