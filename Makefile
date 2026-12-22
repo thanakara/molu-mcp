@@ -2,7 +2,7 @@
 
 .PHONY: help clean clean_pycache lint format test inspect
 
-PY_FILES = molu/ plugins/ tests/ examples/ serve.py
+PY_FILES = molu/ plugins/ tests/ examples/
 
 help:
 	@echo ""
@@ -43,4 +43,4 @@ test:
 	@uv run pytest -m "slow" --disable-socket --allow-unix-socket
 
 inspect:
-	@uv run python serve.py --allow shell --allow read=. --allow write=. --allow network & npx @modelcontextprotocol/inspector
+	@uv run molu --allow shell --allow read=. --allow write=. --allow network & npx @modelcontextprotocol/inspector

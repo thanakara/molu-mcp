@@ -13,7 +13,7 @@ from typing import Any
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-COMMAND = [sys.executable, "serve.py", "--stdio"]
+COMMAND = [sys.executable, "-m", "molu", "--stdio"]
 
 # Sent with every request. Over stdio there are no headers to go with it.
 META = {

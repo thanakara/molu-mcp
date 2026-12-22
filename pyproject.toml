@@ -15,6 +15,9 @@ dependencies = [
     "uvicorn>=0.52.1",
 ]
 
+[project.scripts]
+molu = "molu.cli:main"
+
 [dependency-groups]
 test = [
     "httpx2>=2.18.1",

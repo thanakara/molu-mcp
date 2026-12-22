@@ -35,7 +35,7 @@ uv sync
 Tell your MCP client how to start molu. For Claude Code:
 
 ```bash
-claude mcp add molu -- uv run --directory /path/to/molu-mcp python serve.py --stdio --allow shell
+claude mcp add molu -- uv run --directory /path/to/molu-mcp molu --stdio --allow shell
 ```
 
 The built-in tools are off until you allow them. `--allow shell` turns on the `shell`
@@ -50,7 +50,7 @@ Other clients take the same command in their JSON configuration:
       "command": "uv",
       "args": [
         "run", "--directory", "/path/to/molu-mcp",
-        "python", "serve.py", "--stdio", "--allow", "shell"
+        "molu", "--stdio", "--allow", "shell"
       ]
     }
   }
@@ -63,7 +63,7 @@ print also goes to stderr, never into the protocol.
 ### Streamable HTTP
 
 ```bash
-uv run python serve.py --allow shell
+uv run molu --allow shell
 ```
 
 Then connect with the [MCP Inspector](https://github.com/modelcontextprotocol/inspector):
@@ -75,8 +75,9 @@ npx @modelcontextprotocol/inspector
 
 Only this machine can connect, because the server listens on `127.0.0.1`. Web pages are
 refused too, unless they are served from localhost, so a website you visit can't reach
-your tools through the browser. molu has no authentication, so keep it that way unless
-you trust everyone on your network.
+your tools through the browser. `--port` picks another port. `--host 0.0.0.0` lets other
+machines connect, but molu has no authentication: only use it, for example in a container,
+if you trust everyone who can reach it.
 
 > [!WARNING]
 > `--allow shell` lets the model run any command as you. Leave it out if you don't need it.
@@ -137,7 +138,7 @@ It stays off until you allow that permission when you start the server. Until th
 clients can neither see it nor call it. Repeat `--allow` for more than one:
 
 ```bash
-uv run python serve.py --allow database --allow read
+uv run molu --allow database --allow read
 ```
 
 Any lowercase name works. The log lists every tool at startup, on or off.
@@ -148,7 +149,7 @@ Any lowercase name works. The log lists every tool at startup, on or off.
 files in it, and repeat the option for more folders:
 
 ```bash
-uv run python serve.py --allow read=~/notes --allow read=./docs --allow write=./docs
+uv run molu --allow read=~/notes --allow read=./docs --allow write=./docs
 ```
 
 Relative folders start where the server runs, so use full paths in a client's
@@ -222,7 +223,7 @@ it.
 
 ```bash
 cp examples/plugins/weather.py plugins/
-uv run python serve.py --allow network
+uv run molu --allow network
 ```
 
 ## Built-in tools
@@ -244,6 +245,7 @@ These live in `molu/tools/` and are off until you allow what they need:
 
 | Module      | Role                                                                     |
 | ----------- | ------------------------------------------------------------------------ |
+| `cli`       | The `molu` command: options, then starts a transport                     |
 | `registry`  | `@tool`, `@resource`, `@prompt`; metadata and schemas from functions     |
 | `loader`    | Imports the built-in tools and every file in `plugins/`                  |
 | `schema`    | Type hints and docstrings to JSON Schema                                 |

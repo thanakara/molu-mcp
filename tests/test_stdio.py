@@ -1,7 +1,7 @@
 """The stdio transport.
 
 The fast tests run `serve()` in-process over OS pipes, with tools defined here.
-The slow ones start `serve.py --stdio` for real, to check what only a process
+The slow ones start `molu --stdio` for real, to check what only a process
 can show: that nothing but the protocol reaches stdout, and that it exits."""
 
 import io
@@ -283,8 +283,8 @@ def test_closed_stdout_shuts_down(clean_registry):
 
 ### The real process
 @pytest.mark.slow
-def test_serve_script_end_to_end():
-    with process("serve.py", "--stdio", "--allow", "shell") as (proc, peer):
+def test_command_end_to_end():
+    with process("-m", "molu", "--stdio", "--allow", "shell") as (proc, peer):
         peer.send(request("initialize", {"protocolVersion": "2025-11-25"}))
         assert peer.receive()["result"]["serverInfo"]["name"] == "molu"
 
@@ -306,8 +306,8 @@ def test_serve_script_end_to_end():
 
 @pytest.mark.slow
 @pytest.mark.parametrize("transport", [["--stdio"], []], ids=["stdio", "http"])
-def test_serve_script_refuses_an_unknown_permission(transport):
-    with process("serve.py", *transport, "--allow", "shel") as (proc, peer):
+def test_command_refuses_an_unknown_permission(transport):
+    with process("-m", "molu", *transport, "--allow", "shel") as (proc, peer):
         assert proc.wait(timeout=10) == 2
         assert peer.stdout.read() == b""
         assert "unknown permission: shel" in proc.stderr.read().decode("utf-8")

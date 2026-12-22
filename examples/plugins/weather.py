@@ -1,7 +1,7 @@
 """The current weather, from open-meteo.com (free, no API key).
 
     cp examples/plugins/weather.py plugins/
-    uv run python serve.py --allow network
+    uv run molu --allow network
 
 Shows an async tool with its own timeout, extra rules for a parameter, and structured
 output: the client gets the fields of `Weather`, described by a schema."""

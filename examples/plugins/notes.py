@@ -2,7 +2,7 @@
 
     mkdir notes
     cp examples/plugins/notes.py plugins/
-    uv run python serve.py --allow read=./notes --allow write=./notes
+    uv run molu --allow read=./notes --allow write=./notes
 
 Shows permissions limited to a folder, a resource template and a prompt with several
 messages. `read` and `write` also turn on the built-in file tools, for that folder."""

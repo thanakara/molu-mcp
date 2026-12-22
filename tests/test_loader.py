@@ -120,8 +120,8 @@ folder = Path(sys.argv.pop(1))
 load = loader.load
 loader.load = lambda: load(folder)
 
-import serve
-serve.main()
+from molu.cli import main
+main()
 """
 
 

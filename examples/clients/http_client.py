@@ -1,6 +1,6 @@
 """Talk to a running molu over HTTP, in MCP 2026-07-28 and without an SDK.
 
-    uv run python serve.py                           # in one terminal
+    uv run molu                                      # in one terminal
     uv run python examples/clients/http_client.py    # in another
 
 There is no handshake and no session: every request says who is asking and which
