@@ -71,7 +71,7 @@ check_untyped_defs = true
 # exclude = ["tests/"]
 
 [tool.ruff.lint.extend-per-file-ignores]
-"plugins/**/*.py" = ["PLR2004"]
+"{plugins,examples}/**/*.py" = ["PLR2004"]
 "tests/**/*.py" = [
     "S101",    # Asserts allowed
     "ARG",     # Unused function args

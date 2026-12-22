@@ -207,6 +207,24 @@ file with it. Return `str` for text, `bytes` for binary data, or anything
 JSON-compatible. A prompt returns a `str`, a `Message` or a list of them. Any of these
 functions may be `async def`.
 
+## Examples
+
+What's in `plugins/` is live; `examples/` is there to copy from. Each file says how to run
+it.
+
+| File                                                                   | Shows                                                              |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [`plugins/example.py`](plugins/example.py)                             | The basics; already on                                             |
+| [`examples/plugins/notes.py`](examples/plugins/notes.py)               | Folder permissions, a resource template, a prompt with messages    |
+| [`examples/plugins/weather.py`](examples/plugins/weather.py)           | An async tool that calls an API, a timeout, structured output      |
+| [`examples/clients/http_client.py`](examples/clients/http_client.py)   | MCP `2026-07-28` over HTTP, without an SDK                         |
+| [`examples/clients/stdio_client.py`](examples/clients/stdio_client.py) | The same over stdio, starting molu itself                          |
+
+```bash
+cp examples/plugins/weather.py plugins/
+uv run python serve.py --allow network
+```
+
 ## Built-in tools
 
 These live in `molu/tools/` and are off until you allow what they need:

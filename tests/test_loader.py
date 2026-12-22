@@ -20,22 +20,6 @@ def {name}() -> str:
 """
 
 
-@pytest.fixture
-def plugins(tmp_path, monkeypatch):
-    """An empty plugins folder, and nothing registered or imported from it yet."""
-
-    monkeypatch.setattr(registry, "_STORE", registry._Store())
-    before = {k: v for k, v in sys.modules.items() if k.split(".")[0] == "plugins"}
-    for name in before:
-        del sys.modules[name]
-    folder = tmp_path / "plugins"
-    folder.mkdir()
-    yield folder
-    for name in [k for k in sys.modules if k.split(".")[0] == "plugins"]:
-        del sys.modules[name]
-    sys.modules.update(before)
-
-
 def names():
     return [entry.name for entry in registry.list_tools()]
 

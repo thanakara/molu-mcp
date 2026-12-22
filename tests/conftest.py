@@ -1,3 +1,4 @@
+import sys
 import time
 import socket
 import multiprocessing
@@ -7,7 +8,24 @@ from collections.abc import Generator
 import pytest
 import pytest_socket
 
+from molu import registry
 from tests.utils import run_server
+
+
+@pytest.fixture
+def plugins(tmp_path, monkeypatch):
+    """An empty plugins folder, and nothing registered or imported from it yet."""
+
+    monkeypatch.setattr(registry, "_STORE", registry._Store())
+    before = {k: v for k, v in sys.modules.items() if k.split(".")[0] == "plugins"}
+    for name in before:
+        del sys.modules[name]
+    folder = tmp_path / "plugins"
+    folder.mkdir()
+    yield folder
+    for name in [k for k in sys.modules if k.split(".")[0] == "plugins"]:
+        del sys.modules[name]
+    sys.modules.update(before)
 
 
 @pytest.fixture

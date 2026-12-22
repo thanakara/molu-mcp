@@ -2,9 +2,7 @@ import time
 
 import uvicorn
 
-import molu.tools  # noqa: F401 — trigger @tool
-
-from molu import registry
+from molu import loader, registry
 from molu.app import app
 
 
@@ -21,6 +19,7 @@ def run_server(server_port: int) -> None:
     - the probe checks the port from outside, this guard checks the flag from inside.
     """
 
+    loader.load()
     registry.allow(["shell", "read"])
     server = uvicorn.Server(
         config=uvicorn.Config(
