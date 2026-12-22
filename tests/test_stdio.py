@@ -290,7 +290,8 @@ def test_serve_script_end_to_end():
 
         peer.send(request("tools/list"))
         names = [t["name"] for t in peer.receive()["result"]["tools"]]
-        assert names == ["shell"]
+        assert "shell" in names  # and the tools in plugins/, whatever those are
+        assert "writefile" not in names
 
         peer.send(call("shell", command="echo MOLU"))
         assert text(peer.receive()) == "MOLU"

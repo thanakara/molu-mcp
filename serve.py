@@ -1,10 +1,12 @@
 """Entrypoint — Streamable HTTP by default, stdio with --stdio"""
 
+import sys
 import argparse
 
 import uvicorn
 
-from molu import registry, permissions
+from molu import loader, registry, permissions
+from molu.app import app
 from molu.logging import setup_logging
 from molu.transport import stdio as stdio_transport
 
@@ -31,6 +33,8 @@ def main() -> None:
         serve(stdio=args.stdio, allow=args.allow)
     except permissions.InvalidPermissionError as e:
         parser.error(str(e))
+    except loader.PluginError as e:
+        sys.exit(str(e))
 
 
 def serve(*, stdio: bool, allow: list[str]) -> None:
@@ -38,10 +42,7 @@ def serve(*, stdio: bool, allow: list[str]) -> None:
         stdio_transport.run(allow)
         return
 
-    # Not at the top: this imports the tools, and anything they print while loading
-    # would end up in the stdio transport's replies.
-    from molu.app import app  # noqa: PLC0415
-
+    loader.load()
     registry.allow(allow)
     uvicorn.run(
         app,

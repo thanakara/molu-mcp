@@ -14,6 +14,8 @@ import uvicorn
 
 from starlette.testclient import TestClient
 
+import molu.tools  # noqa: F401 — trigger @tool
+
 from molu import tool, registry
 from molu.app import app
 

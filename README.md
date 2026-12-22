@@ -14,8 +14,8 @@
 
 ---
 
-Clone it, register your own tools, resources and prompts with decorators, and serve
-them on localhost.
+Clone it, drop your own tools, resources and prompts into `plugins/`, and serve them on
+localhost.
 
 molu speaks MCP `2026-07-28` and, for clients that still open with `initialize`, the
 older versions back to `2024-11-05`. It picks the protocol per request and keeps no
@@ -83,7 +83,7 @@ you trust everyone on your network.
 
 ## Adding a tool
 
-Decorate a function in `molu/tools/` and import its module in `molu/tools/__init__.py`:
+Create a `.py` file in `plugins/` and decorate a function. For example, `plugins/dice.py`:
 
 ```python
 import random
@@ -92,7 +92,7 @@ from molu import tool
 
 
 @tool
-def roll_dice(sides: int, count: int = 1) -> list[int]:
+def roll(sides: int, count: int = 1) -> list[int]:
     """Roll one or more dice.
 
     Args:
@@ -101,6 +101,15 @@ def roll_dice(sides: int, count: int = 1) -> list[int]:
     """
     return [random.randint(1, sides) for _ in range(count)]
 ```
+
+Restart the server and the tool is there. [`plugins/example.py`](plugins/example.py) has a
+tool, a resource and a prompt to start from; delete it when you no longer need it.
+
+- Every `.py` file directly in `plugins/` is loaded at startup, in order of name.
+- Files that start with `_` are not loaded. Share code through them:
+  `from plugins._helpers import ...`. Subfolders are not loaded either, only imported.
+- If a file fails to load, the server doesn't start and shows the error.
+- Add the packages your plugins use with `uv add`.
 
 The tool's name, description and input schema all come from the function: its name,
 its docstring and its type hints. Raise an exception to report an error to the model.
@@ -165,6 +174,8 @@ def count_lines(file: Path) -> int:
 
 ## Adding a resource or a prompt
 
+These go in `plugins/` too, in the same file as your tools or in their own:
+
 ```python
 from pathlib import Path
 
@@ -198,6 +209,8 @@ functions may be `async def`.
 
 ## Built-in tools
 
+These live in `molu/tools/` and are off until you allow what they need:
+
 | Tool        | Description           | Needs     |
 | ----------- | --------------------- | --------- |
 | `shell`     | Run a shell command   | `shell`   |
@@ -214,6 +227,7 @@ functions may be `async def`.
 | Module      | Role                                                                     |
 | ----------- | ------------------------------------------------------------------------ |
 | `registry`  | `@tool`, `@resource`, `@prompt`; metadata and schemas from functions     |
+| `loader`    | Imports the built-in tools and every file in `plugins/`                  |
 | `schema`    | Type hints and docstrings to JSON Schema                                 |
 | `runner`    | Runs functions off the event loop, with a timeout                        |
 | `server`    | Transport-agnostic MCP protocol: parsed message in, reply out            |

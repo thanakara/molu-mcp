@@ -2,6 +2,8 @@ import time
 
 import uvicorn
 
+import molu.tools  # noqa: F401 — trigger @tool
+
 from molu import registry
 from molu.app import app
 

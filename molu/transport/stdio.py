@@ -20,7 +20,7 @@ import anyio.to_thread
 
 from anyio.abc import TaskGroup
 
-from molu import server, registry
+from molu import loader, server, registry
 
 logger = logging.getLogger(__name__)
 
@@ -150,9 +150,7 @@ def run(allow: Iterable[str] = ()) -> None:
 
     stdin, stdout = _claim_stdio()
 
-    # after claiming stdout: importing user code may print
-    import molu.tools  # noqa: PLC0415, F401 — trigger @tool
-
+    loader.load()  # after claiming stdout: plugins may print while they load
     registry.allow(allow)
 
     try:
