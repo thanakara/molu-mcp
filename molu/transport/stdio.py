@@ -13,6 +13,7 @@ import logging
 import threading
 
 from typing import Any, Final, BinaryIO
+from pathlib import Path
 from collections.abc import Iterable
 
 import anyio
@@ -144,13 +145,13 @@ def _claim_stdio() -> tuple[BinaryIO, BinaryIO]:
     return stdin, stdout
 
 
-def run(allow: Iterable[str] = ()) -> None:
-    """Serve on this process's stdin and stdout, with the tools that `allow` turns
-    on. Returns when the client is done."""
+def run(plugins: Path = loader.PLUGINS, allow: Iterable[str] = ()) -> None:
+    """Serve on this process's stdin and stdout, with the plugins in that folder and
+    the tools that `allow` turns on. Returns when the client is done."""
 
     stdin, stdout = _claim_stdio()
 
-    loader.load()  # after claiming stdout: plugins may print while they load
+    loader.load(plugins)  # after claiming stdout: plugins may print while they load
     registry.allow(allow)
 
     try:

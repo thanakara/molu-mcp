@@ -1,8 +1,9 @@
 """Load the code that registers tools, resources and prompts.
 
 The decorators run when a module is imported, so loading means importing: first the
-built-in tools, then every `.py` file in `plugins/`, by name. Files that start with
-`_` are left for the others to import (`from plugins._helpers import ...`).
+built-in tools, then every `.py` file in the plugins folder, by name. Files that start
+with `_` are left for the others to import (`from plugins._helpers import ...`, whatever
+the folder itself is called).
 
 A plugin that fails to load stops the server. Skipping it would leave the client with
 tools missing and nobody told why."""
@@ -18,7 +19,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# Next to the `molu` package, wherever the server is started from
+# The default: next to the `molu` package, wherever the server is started from
 PLUGINS: Final = Path(__file__).resolve().parent.parent / "plugins"
 
 
@@ -38,6 +39,7 @@ def load(folder: Path = PLUGINS) -> None:
     package.__path__ = [str(folder)]
     sys.modules["plugins"] = package
 
+    logger.info("plugins:  %s", folder)
     for path in sorted(folder.glob("*.py")):
         if path.name.startswith("_"):
             continue

@@ -15,7 +15,7 @@ def started(monkeypatch):
     """Record what would be started, instead of starting it."""
 
     calls = []
-    monkeypatch.setattr(loader, "load", lambda: calls.append("load"))
+    monkeypatch.setattr(loader, "load", calls.append)
     monkeypatch.setattr(registry, "allow", lambda specs: calls.append(list(specs)))
     monkeypatch.setattr(
         cli.uvicorn,
@@ -23,7 +23,9 @@ def started(monkeypatch):
         lambda app, *, host, port: calls.append((host, port)),
     )
     monkeypatch.setattr(
-        cli.stdio_transport, "run", lambda allow: calls.append(("stdio", list(allow)))
+        cli.stdio_transport,
+        "run",
+        lambda plugins, allow: calls.append(("stdio", plugins, list(allow))),
     )
     return calls
 
@@ -44,12 +46,44 @@ def test_the_command_is_installed():
 )
 def test_http(started, argv, address):
     cli.main([*argv, "--allow", "shell", "--allow", "read=."])
-    assert started == ["load", ["shell", "read=."], address]
+    assert started == [loader.PLUGINS, ["shell", "read=."], address]
 
 
 def test_stdio(started):
     cli.main(["--stdio", "--allow", "shell"])
-    assert started == [("stdio", ["shell"])]
+    assert started == [("stdio", loader.PLUGINS, ["shell"])]
+
+
+@pytest.mark.parametrize("value", ["mine", "./mine", "other/../mine", "~/mine", None])
+def test_plugins_folder(started, tmp_path, monkeypatch, value):
+    """However it is written, both transports get the full path."""
+
+    (tmp_path / "mine").mkdir()
+    (tmp_path / "other").mkdir()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    folder = (tmp_path / "mine").resolve()
+
+    cli.main(["--plugins", value or str(folder)])
+    cli.main(["--stdio", "--plugins", value or str(folder)])
+    assert started == [folder, [], ("127.0.0.1", 8000), ("stdio", folder, [])]
+
+
+@pytest.mark.parametrize(
+    ("value", "error"),
+    [
+        ("missing", "no such folder: missing"),
+        (__file__, f"not a folder: {__file__}"),
+        ("", "names no folder"),
+    ],
+)
+def test_a_wrong_plugins_folder_stops_the_server(started, capsys, value, error):
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["--plugins", value])
+    assert stopped.value.code == 2
+    assert f"argument --plugins: {error}" in capsys.readouterr().err
+    assert started == []
 
 
 @pytest.mark.parametrize("option", [["--host", "localhost"], ["--port", "0"]])

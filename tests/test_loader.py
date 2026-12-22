@@ -62,6 +62,17 @@ def test_underscore_files_are_only_for_importing(plugins, line):
     assert names() == ["shared"]
 
 
+def test_the_folder_can_have_any_name(plugins):
+    folder = plugins.rename(plugins.with_name("my mcp-tools"))
+    (folder / "_shared.py").write_text("NAME = 'shared'")
+    (folder / "a.py").write_text(
+        "from molu import tool\nfrom plugins._shared import NAME\n"
+        "@tool(name=NAME)\ndef a() -> str: return ''\n"
+    )
+    loader.load(folder)
+    assert names() == ["shared"]
+
+
 def test_plugins_is_this_folder_even_if_such_a_package_exists(
     plugins, tmp_path, monkeypatch
 ):
@@ -111,23 +122,9 @@ def test_a_broken_plugin_is_named_with_its_line(plugins, code, error):
 
 
 ### The real process
-SERVE = """
-import sys
-from pathlib import Path
-from molu import loader
-
-folder = Path(sys.argv.pop(1))
-load = loader.load
-loader.load = lambda: load(folder)
-
-from molu.cli import main
-main()
-"""
-
-
 def serve(folder, *argv):
     return subprocess.run(
-        [sys.executable, "-c", SERVE, str(folder), *argv],
+        [sys.executable, "-m", "molu", "--plugins", str(folder), *argv],
         cwd=ROOT,
         input=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',
         capture_output=True,

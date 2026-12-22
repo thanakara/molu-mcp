@@ -5,6 +5,7 @@ import logging
 import argparse
 
 from typing import Final
+from pathlib import Path
 from collections.abc import Sequence
 
 import uvicorn
@@ -21,15 +22,38 @@ HOST: Final = "127.0.0.1"  # this machine only: molu has no authentication
 PORT: Final = 8000
 
 
+def _folder(value: str) -> Path:
+    """An existing folder, as a full path. An empty value is refused: it would mean the
+    current folder, and is more likely a shell variable that isn't set."""
+
+    if not value:
+        raise argparse.ArgumentTypeError("names no folder")
+    try:
+        path = Path(value).expanduser().resolve(strict=True)
+    except (OSError, RuntimeError, ValueError):
+        raise argparse.ArgumentTypeError(f"no such folder: {value}") from None
+    if not path.is_dir():
+        raise argparse.ArgumentTypeError(f"not a folder: {value}")
+    return path
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="molu",
-        description="Serve the tools, resources and prompts in plugins/ over MCP.",
+        description="Serve your tools, resources and prompts over MCP.",
     )
     parser.add_argument(
         "--stdio",
         action="store_true",
         help="talk to one client over stdin/stdout instead of serving HTTP",
+    )
+    parser.add_argument(
+        "--plugins",
+        metavar="FOLDER",
+        type=_folder,
+        default=loader.PLUGINS,
+        help="load your tools, resources and prompts from this folder instead of "
+        "%(default)s",
     )
     parser.add_argument(
         "--allow",
@@ -58,11 +82,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     setup_logging()
     try:
         if args.stdio:
-            stdio_transport.run(args.allow)
+            stdio_transport.run(args.plugins, args.allow)
         else:
             _serve_http(
                 HOST if args.host is None else args.host,
                 PORT if args.port is None else args.port,
+                args.plugins,
                 args.allow,
             )
     except permissions.InvalidPermissionError as e:
@@ -71,8 +96,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.exit(str(e))
 
 
-def _serve_http(host: str, port: int, allow: Sequence[str]) -> None:
-    loader.load()
+def _serve_http(host: str, port: int, plugins: Path, allow: Sequence[str]) -> None:
+    loader.load(plugins)
     registry.allow(allow)
     if host not in LOCAL_HOSTS:
         logger.warning(

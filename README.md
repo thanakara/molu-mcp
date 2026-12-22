@@ -112,6 +112,22 @@ tool, a resource and a prompt to start from; delete it when you no longer need i
 - If a file fails to load, the server doesn't start and shows the error.
 - Add the packages your plugins use with `uv add`.
 
+### Keeping plugins in your own project
+
+`--plugins` loads another folder instead of `plugins/`, so your tools can live, and be
+committed, with the project they belong to:
+
+```bash
+uv run molu --plugins ~/my-project/mcp
+```
+
+The folder can have any name; inside it, shared code is still imported with
+`from plugins._helpers import ...`. If it doesn't exist, the server doesn't start. A
+relative folder starts where the server runs, so use a full path in a client's
+configuration.
+
+### How a tool is described
+
 The tool's name, description and input schema all come from the function: its name,
 its docstring and its type hints. Raise an exception to report an error to the model.
 Return a dict, `TypedDict`, dataclass or other non-`str` type to get structured output
@@ -247,7 +263,7 @@ These live in `molu/tools/` and are off until you allow what they need:
 | ----------- | ------------------------------------------------------------------------ |
 | `cli`       | The `molu` command: options, then starts a transport                     |
 | `registry`  | `@tool`, `@resource`, `@prompt`; metadata and schemas from functions     |
-| `loader`    | Imports the built-in tools and every file in `plugins/`                  |
+| `loader`    | Imports the built-in tools and every file in the plugins folder          |
 | `schema`    | Type hints and docstrings to JSON Schema                                 |
 | `runner`    | Runs functions off the event loop, with a timeout                        |
 | `server`    | Transport-agnostic MCP protocol: parsed message in, reply out            |
