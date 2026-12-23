@@ -63,6 +63,7 @@ class ToolEntry:
     fn: Fn
     description: str
     input_schema: JsonSchema
+    converters: Mapping[str, Converter]
     output_schema: JsonSchema | None = None
     wrap_output: bool = False
     title: str | None = None
@@ -84,6 +85,12 @@ class ToolEntry:
             outputSchema=self.output_schema,
             annotations=self.annotations or None,
         )
+
+    def convert(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
+        """The arguments of a tools/call request, converted to the parameters' types.
+        Raises ValueError for one that doesn't fit."""
+
+        return schema.convert_arguments(self.converters, arguments)
 
     def to_result(self, value: Any) -> dict[str, Any]:
         """Build a tools/call result from the function's return value."""
@@ -184,7 +191,7 @@ class ResourceTemplateEntry(ResourceEntry):
             if not reserved and not _is_segment(variables[name]):
                 return None
         try:
-            return schema.convert_strings(self.converters, variables)
+            return schema.convert_arguments(self.converters, variables)
         except ValueError:
             return None
 
@@ -236,7 +243,7 @@ class PromptEntry:
         """The arguments of a prompts/get request, converted to the parameters'
         types. Raises ValueError for one that doesn't fit."""
 
-        return schema.convert_strings(self.converters, arguments)
+        return schema.convert_arguments(self.converters, arguments)
 
     def to_messages(self, value: Any) -> list[dict[str, Any]]:
         """Build prompts/get `messages` from the function's return value."""
@@ -296,8 +303,9 @@ def tool[F: Fn](
 ) -> F | Callable[[F], F]:
     """Register a function as an MCP tool. Use bare (`@tool`) or with options.
 
-    The input schema comes from the parameters' type hints; the output schema
-    from the return type (see `schema.output_schema`). Raise an exception to
+    The input schema comes from the parameters' type hints, and the arguments are
+    converted to them before the function is called. The output schema comes from the
+    return type (see `schema.output_schema`). Raise an exception to
     report a tool error to the model. A call that takes longer than `timeout`
     seconds fails; None waits forever.
     `needs="shell"` keeps the tool off until the server allows `shell`; any
@@ -326,6 +334,7 @@ def tool[F: Fn](
             title=title,
             description=_describe(fn, description),
             input_schema=schema.input_schema(fn),
+            converters=schema.json_converters(fn),
             output_schema=output,
             wrap_output=wrapped,
             annotations=annotations,
@@ -461,7 +470,7 @@ def _check_can_limit(entry: ToolEntry) -> None:
 
 
 def resolve_paths(entry: ToolEntry, kwargs: Mapping[str, Any]) -> dict[str, Any]:
-    """Turn the tool's `Path` arguments into paths, checked against the folders
+    """Check the tool's `Path` arguments against the folders
     its permission is limited to. Defaults are checked too: they are used when the
     model leaves an argument out."""
 

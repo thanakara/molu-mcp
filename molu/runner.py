@@ -47,7 +47,8 @@ async def run(entry: registry.ToolEntry, kwargs: Mapping[str, Any]) -> Any:
 
     try:
         check_arguments(entry.fn, kwargs)
-    except TypeError as e:
+        kwargs = entry.convert(kwargs)
+    except (TypeError, ValueError) as e:
         raise ToolError(f"invalid arguments: {e}") from None
 
     with anyio.move_on_after(entry.timeout):

@@ -133,6 +133,10 @@ its docstring and its type hints. Raise an exception to report an error to the m
 Return a dict, `TypedDict`, dataclass or other non-`str` type to get structured output
 with an `outputSchema`.
 
+Arguments arrive as the types you wrote: `day: date` is a `date`, and a dataclass
+parameter is an instance of it. If the model sends something that doesn't fit, it gets an
+error that names the argument, and the tool doesn't run.
+
 A call fails after 30 seconds; change that with `@tool(timeout=5)`, or `timeout=None` to
 wait forever. Prefer `async def` for tools that wait for something, such as a network
 request: they stop when they time out or the client cancels. Python can't stop a regular
@@ -277,7 +281,7 @@ These live in `molu/tools/` and are off until you allow what they need:
 | `cli`       | The `molu` command: options, then starts a transport                     |
 | `registry`  | `@tool`, `@resource`, `@prompt`; metadata and schemas from functions     |
 | `loader`    | Imports the built-in tools and every file in the plugins folder          |
-| `schema`    | Type hints and docstrings to JSON Schema                                 |
+| `schema`    | Type hints and docstrings to JSON Schema, and arguments to those types   |
 | `runner`    | Runs functions off the event loop, with a timeout                        |
 | `server`    | Transport-agnostic MCP protocol: parsed message in, reply out            |
 | `transport` | Thin adapters that move bytes between the wire and `dispatch()`          |

@@ -5,8 +5,9 @@ import os
 import sys
 import asyncio
 import logging
+import dataclasses
 
-from typing import Annotated
+from typing import Annotated, TypedDict, NotRequired
 from pathlib import Path
 
 import pytest
@@ -287,6 +288,15 @@ def test_paths_reach_the_tool_as_path_objects_and_defaults_are_checked(notes):
     assert seen == [(public, None), (public, public / "a.txt")]
 
 
+@dataclasses.dataclass
+class Job:
+    file: Path
+
+
+class Options(TypedDict):
+    output: NotRequired[Path | None]
+
+
 @pytest.mark.parametrize(
     ("specs", "message"),
     [
@@ -298,6 +308,7 @@ def test_paths_reach_the_tool_as_path_objects_and_defaults_are_checked(notes):
         (["=public"], "unknown permission: "),
         (["run=public"], "tool run has no Path parameter"),
         (["many=public"], "tool many can't check paths"),
+        (["nested=public"], "tool nested can't check job, options"),
     ],
 )
 def test_limits_that_cannot_be_kept_are_refused(notes, specs, message):
@@ -307,6 +318,10 @@ def test_limits_that_cannot_be_kept_are_refused(notes, specs, message):
 
     @tool(needs="many")
     def many(first: Path, paths: list[Path]) -> str:
+        return ""
+
+    @tool(needs="nested")
+    def nested(first: Path, job: Job, options: list[Options]) -> str:
         return ""
 
     with pytest.raises(permissions.InvalidPermissionError, match=message):

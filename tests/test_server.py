@@ -3,6 +3,7 @@
 Tools defined here run through the real runner; nothing is mocked."""
 
 import asyncio
+import datetime
 
 from typing import Any
 
@@ -240,6 +241,26 @@ def test_tool_exception_is_a_tool_error():
     called = result(legacy("tools/call", {"name": "boom"}))
     assert called["isError"] is True
     assert called["content"][0]["text"] == "ValueError: kaput"
+
+
+def test_tool_arguments_are_converted_to_their_types():
+    @tool
+    def weekday(day: datetime.date, short: bool = False) -> str:
+        return day.strftime("%a" if short else "%A")
+
+    def call(**arguments):
+        params = {"name": "weekday", "arguments": arguments}
+        called = result(modern("tools/call", params))
+        return called.get("isError", False), called["content"][0]["text"]
+
+    assert call(day="2026-12-24") == (False, "Thursday")
+    failed, text = call(day="tomorrow")
+    assert failed
+    assert text.startswith("invalid arguments: day: Invalid isoformat string")
+    assert call(day="2026-12-24", short="false") == (
+        True,
+        "invalid arguments: short: must be a boolean, not string",
+    )
 
 
 def test_bad_arguments_are_a_tool_error():
