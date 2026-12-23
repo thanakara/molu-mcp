@@ -303,19 +303,18 @@ async def _prompts_get(request: Request) -> Json:
     if entry is None:
         raise McpError(INVALID_PARAMS, f"Unknown prompt: {name}")
     try:
-        runner.check_arguments(entry.fn, arguments)
-        arguments = entry.convert(arguments)
+        arguments = runner.convert_arguments(entry, arguments)
     except (TypeError, ValueError) as e:
         raise McpError(INVALID_PARAMS, f"Invalid arguments: {e}") from None
 
     try:
         value = await runner.call(entry.fn, arguments)
-        messages = entry.to_messages(
-            [
-                await _attach(item) if isinstance(item, content.Attachment) else item
-                for item in content.prompt_items(value)
-            ]
-        )
+        messages = [
+            await _attach(item)
+            if isinstance(item, content.Attachment)
+            else content.prompt_message(item)
+            for item in content.prompt_items(value)
+        ]
     except Exception as e:
         logger.exception("prompt %s failed", name)
         raise McpError(INTERNAL_ERROR, runner.describe_error(e)) from e

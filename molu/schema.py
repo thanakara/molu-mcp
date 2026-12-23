@@ -285,6 +285,13 @@ def input_schema(fn: Callable[..., Any]) -> JsonSchema:
     return {"type": "object", "properties": props, "required": required}
 
 
+def _parameter_types(fn: Callable[..., Any]) -> dict[str, Any]:
+    """The type hint of each parameter of `fn`; Any if it has none."""
+
+    hints = get_type_hints(fn, include_extras=True)
+    return {name: hints.get(name, Any) for name in inspect.signature(fn).parameters}
+
+
 def _mentions_path(tp: Any) -> bool:
     if tp is pathlib.Path:
         return True
@@ -301,9 +308,8 @@ def path_parameters(fn: Callable[..., Any]) -> tuple[frozenset[str], frozenset[s
     dataclass or TypedDict with a `Path` field."""
 
     paths, containers = set(), set()
-    hints = get_type_hints(fn, include_extras=True)
-    for name in inspect.signature(fn).parameters:
-        tp = _unwrap_optional(hints.get(name, Any))
+    for name, hint in _parameter_types(fn).items():
+        tp = _unwrap_optional(hint)
         if tp is pathlib.Path:
             paths.add(name)
         elif _mentions_path(tp):
@@ -412,8 +418,8 @@ def _finite_float(value: str | int | float) -> float:
 
 
 def _one_of(choices: Mapping[str, Any]) -> Converter:
-    def convert(value: str) -> Any:
-        if value not in choices:
+    def convert(value: Any) -> Any:
+        if _string(value) not in choices:
             raise ValueError(f"must be one of {', '.join(choices)}")
         return choices[value]
 
@@ -428,20 +434,19 @@ _PARSED: dict[Any, Converter] = {
     uuid.UUID: _parsed(uuid.UUID),
 }
 _FROM_STRING: dict[Any, Converter] = _PARSED | {
-    _EMPTY: _string,
     Any: _string,
     int: _parsed(int),
     float: _parsed(_finite_float),
-    bool: _parsed(_one_of({"true": True, "false": False})),  # bool("false") is True
+    bool: _one_of({"true": True, "false": False}),  # bool("false") is True
 }
 
 
 def _string_converter(tp: Any) -> Converter | None:
     tp = _unwrap_optional(tp)
     if get_origin(tp) is Literal:
-        return _parsed(_one_of({str(value): value for value in get_args(tp)}))
+        return _one_of({str(value): value for value in get_args(tp)})
     if inspect.isclass(tp) and issubclass(tp, enum.Enum):
-        return _parsed(_one_of({str(member.value): member for member in tp}))
+        return _one_of({str(member.value): member for member in tp})
     return _FROM_STRING.get(tp)
 
 
@@ -449,14 +454,13 @@ def string_converters(fn: Callable[..., Any]) -> dict[str, Converter]:
     """How to turn a string into the type of each parameter of `fn`. Raises TypeError
     for a type that can't be made from one."""
 
-    hints = get_type_hints(fn, include_extras=True)
     converters = {}
-    for name in inspect.signature(fn).parameters:
-        converter = _string_converter(hints.get(name, Any))
+    for name, tp in _parameter_types(fn).items():
+        converter = _string_converter(tp)
         if converter is None:
             raise TypeError(
                 f"{fn.__name__}(): parameter {name!r} arrives as text, which can't be "
-                f"turned into {inspect.formatannotation(hints[name])}; use str, int, "
+                f"turned into {inspect.formatannotation(tp)}; use str, int, "
                 "float, bool, datetime, date, time, UUID, Literal or an Enum"
             )
         converters[name] = converter
@@ -590,7 +594,6 @@ def _union(tp: Any, args: tuple[Any, ...]) -> Converter:
 
 
 _FROM_JSON: dict[Any, Converter] = _PARSED | {
-    _EMPTY: _anything,
     Any: _anything,
     None: _null,
     type(None): _null,
@@ -648,6 +651,4 @@ def _json_converter(tp: Any) -> Converter:
 def json_converters(fn: Callable[..., Any]) -> dict[str, Converter]:
     """How to turn a JSON value into the type of each parameter of `fn`."""
 
-    hints = get_type_hints(fn, include_extras=True)
-    names = inspect.signature(fn).parameters
-    return {name: _json_converter(hints.get(name, Any)) for name in names}
+    return {name: _json_converter(tp) for name, tp in _parameter_types(fn).items()}

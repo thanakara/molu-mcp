@@ -14,7 +14,7 @@ from collections.abc import Mapping, Callable
 import anyio
 import anyio.to_thread
 
-from molu import registry
+from molu import schema, registry
 
 
 class ToolError(Exception):
@@ -25,10 +25,15 @@ def describe_error(e: BaseException) -> str:
     return f"{type(e).__name__}: {e}"
 
 
-def check_arguments(fn: Callable[..., Any], kwargs: Mapping[str, Any]) -> None:
-    """Raise TypeError if `kwargs` do not fit the signature of `fn`."""
+def convert_arguments(
+    entry: registry.ToolEntry | registry.PromptEntry, kwargs: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The arguments a client sent, converted to the parameters' types. Raises
+    TypeError if they do not fit the signature, ValueError if one doesn't fit its
+    type."""
 
-    inspect.signature(fn).bind(**kwargs)
+    inspect.signature(entry.fn).bind(**kwargs)
+    return schema.convert_arguments(entry.converters, kwargs)
 
 
 async def call(fn: Callable[..., Any], kwargs: Mapping[str, Any]) -> Any:
@@ -46,8 +51,7 @@ async def run(entry: registry.ToolEntry, kwargs: Mapping[str, Any]) -> Any:
     when it takes longer than the tool's timeout."""
 
     try:
-        check_arguments(entry.fn, kwargs)
-        kwargs = entry.convert(kwargs)
+        kwargs = convert_arguments(entry, kwargs)
     except (TypeError, ValueError) as e:
         raise ToolError(f"invalid arguments: {e}") from None
 

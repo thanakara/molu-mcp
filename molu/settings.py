@@ -22,10 +22,8 @@ class SettingsError(ValueError):
 
 @dataclass(frozen=True, kw_only=True)
 class Settings:
-    """None: not in the file."""
-
-    plugins: Path | None = None
-    allow: tuple[str, ...] | None = None
+    plugins: Path | None = None  # None: not in the file
+    allow: tuple[str, ...] = ()
 
 
 def existing_folder(value: str, base: Path = Path()) -> Path:
@@ -85,13 +83,13 @@ def _parse(values: dict[str, Any], base: Path) -> Settings:
         except ValueError as e:
             raise ValueError(f"plugins: {e}") from None
 
-    allow = values.get("allow")
-    if allow is not None:
-        if not isinstance(allow, list) or not all(isinstance(a, str) for a in allow):
-            raise ValueError('allow must be a list, such as ["shell", "read=./notes"]')
-        allow = tuple(_from_base(spec, base) for spec in allow)
+    allow = values.get("allow", [])
+    if not isinstance(allow, list) or not all(isinstance(a, str) for a in allow):
+        raise ValueError('allow must be a list, such as ["shell", "read=./notes"]')
 
-    return Settings(plugins=plugins, allow=allow)
+    return Settings(
+        plugins=plugins, allow=tuple(_from_base(spec, base) for spec in allow)
+    )
 
 
 def _from_base(spec: str, base: Path) -> str:

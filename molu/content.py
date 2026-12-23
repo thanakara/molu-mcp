@@ -119,24 +119,17 @@ def prompt_items(value: Any) -> list[Any]:
     return list(value)
 
 
-def prompt_messages(value: Any) -> list[dict[str, Any]]:
-    """Normalise a `@prompt` return value into MCP `PromptMessage` dicts.
+def prompt_message(item: Any) -> dict[str, Any]:
+    """The MCP `PromptMessage` for one item of a prompt: a `str`, a `Message` or a raw
+    MCP message dict (for image or audio content). An `Attachment` has to be read
+    first, see `Attachment.to_message`."""
 
-    Accepts one or more of `str`, `Message` and raw MCP message dicts (for image or
-    audio content). The server turns each `Attachment` into such a dict first."""
-
-    messages: list[dict[str, Any]] = []
-    for item in prompt_items(value):
-        match item:
-            case str():
-                messages.append({"role": "user", "content": text_content(item)})
-            case Message(role=role, text=text):
-                messages.append({"role": role, "content": text_content(text)})
-            case Mapping():
-                _check_role(item.get("role"))
-                messages.append(dict(item))
-            case _:
-                raise TypeError(
-                    f"prompt message has unsupported type {type(item).__name__}"
-                )
-    return messages
+    match item:
+        case str():
+            return {"role": "user", "content": text_content(item)}
+        case Message(role=role, text=text):
+            return {"role": role, "content": text_content(text)}
+        case Mapping():
+            _check_role(item.get("role"))
+            return dict(item)
+    raise TypeError(f"prompt message has unsupported type {type(item).__name__}")

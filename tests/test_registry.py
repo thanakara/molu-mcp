@@ -10,7 +10,7 @@ from unittest import mock
 
 import pytest
 
-from molu import Message, Attachment, tool, prompt, registry, resource
+from molu import Message, Attachment, tool, prompt, content, registry, resource
 
 
 @pytest.fixture(autouse=True)
@@ -483,6 +483,10 @@ def test_template_variable_of_another_type_raises(hint):
 
 
 ### Prompts
+def messages(returned):
+    return [content.prompt_message(item) for item in content.prompt_items(returned)]
+
+
 def test_prompt_arguments_from_signature():
     @prompt
     def review(code: str, language: str = "python") -> str:
@@ -507,7 +511,7 @@ def test_prompt_arguments_from_signature():
             },
         ],
     }
-    assert entry.to_messages(entry.fn(code="x = 1")) == [
+    assert messages(entry.fn(code="x = 1")) == [
         {
             "role": "user",
             "content": {"type": "text", "text": "Review this python code:\nx = 1"},
@@ -520,9 +524,9 @@ def test_prompt_can_return_a_conversation():
     def conversation() -> list[Message]:
         return [Message("user", "Hi"), Message("assistant", "Hello!")]
 
-    messages = registry.get_prompt("chat").to_messages(conversation())
-    assert [m["role"] for m in messages] == ["user", "assistant"]
-    assert messages[1]["content"] == {"type": "text", "text": "Hello!"}
+    sent = messages(conversation())
+    assert [m["role"] for m in sent] == ["user", "assistant"]
+    assert sent[1]["content"] == {"type": "text", "text": "Hello!"}
 
 
 @pytest.mark.parametrize("hint", [list[str], dict, int | str])
@@ -545,15 +549,12 @@ def test_wrong_message_role_raises(kind, role):
 
 @pytest.mark.parametrize("message", [{"role": "system"}, {}])
 def test_wrong_role_in_a_raw_message_raises(message):
-    prompt(name="raw")(lambda: "")
     message = {**message, "content": {"type": "text", "text": "Hi"}}
     with pytest.raises(ValueError, match="must be 'user' or 'assistant'"):
-        registry.get_prompt("raw").to_messages([message])
+        messages([message])
 
 
 def test_raw_messages_are_sent_as_they_are():
-    prompt(name="raw")(lambda: "")
     message = {"role": "user", "content": {"type": "image", "data": "", "mimeType": ""}}
-    entry = registry.get_prompt("raw")
-    assert entry.to_messages([message]) == [message]
-    assert entry.to_messages(message) == [message]
+    assert messages([message]) == [message]
+    assert messages(message) == [message]

@@ -56,7 +56,7 @@ def test_full_and_home_folders(project, tmp_path, monkeypatch):
 
 
 def test_settings_that_are_left_out(project):
-    assert read(project, "") == settings.Settings(plugins=None, allow=None)
+    assert read(project, "") == settings.Settings(plugins=None, allow=())
     assert read(project, "allow = []") == settings.Settings(allow=())
 
 

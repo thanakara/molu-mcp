@@ -86,12 +86,6 @@ class ToolEntry:
             annotations=self.annotations or None,
         )
 
-    def convert(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
-        """The arguments of a tools/call request, converted to the parameters' types.
-        Raises ValueError for one that doesn't fit."""
-
-        return schema.convert_arguments(self.converters, arguments)
-
     def to_result(self, value: Any) -> dict[str, Any]:
         """Build a tools/call result from the function's return value."""
 
@@ -238,17 +232,6 @@ class PromptEntry:
             description=self.description,
             arguments=self.arguments,
         )
-
-    def convert(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
-        """The arguments of a prompts/get request, converted to the parameters'
-        types. Raises ValueError for one that doesn't fit."""
-
-        return schema.convert_arguments(self.converters, arguments)
-
-    def to_messages(self, value: Any) -> list[dict[str, Any]]:
-        """Build prompts/get `messages` from the function's return value."""
-
-        return content.prompt_messages(value)
 
 
 def _prompt_arguments(fn: Fn) -> list[dict[str, Any]]:

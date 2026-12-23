@@ -93,7 +93,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         logger.info("settings: %s", args.settings.absolute())
     plugins = args.plugins or from_file.plugins or loader.PLUGINS
     # replaced, not added to: what the command line allows is then all there is
-    allow = from_file.allow or () if args.allow is None else args.allow
+    allow = from_file.allow if args.allow is None else args.allow
 
     try:
         if args.stdio:
@@ -106,8 +106,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                 allow,
             )
     except permissions.InvalidPermissionError as e:
-        in_file = args.allow is None and args.settings is not None
-        parser.error(f"{args.settings}: allow: {e}" if in_file else str(e))
+        parser.error(f"{args.settings}: allow: {e}" if args.allow is None else str(e))
     except loader.PluginError as e:
         sys.exit(str(e))
 
