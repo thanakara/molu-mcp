@@ -1,4 +1,4 @@
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from molu.content import Message, Attachment  # noqa: E402
 from molu.registry import ToolAnnotations, tool, prompt, resource  # noqa: E402

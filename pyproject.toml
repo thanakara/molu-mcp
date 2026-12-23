@@ -4,7 +4,7 @@ build-backend = "pdm.backend"
 
 [project]
 name = "molu"
-version = "0.3.0"
+version = "0.4.0"
 description = "Minimal MCP server built from scratch — no SDK. Register tools, resources and prompts with decorators, and serve them over stdio or HTTP."
 readme = "README.md"
 requires-python = ">=3.12"
