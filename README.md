@@ -73,11 +73,14 @@ npx @modelcontextprotocol/inspector
 # Streamable HTTP → http://127.0.0.1:8000/mcp
 ```
 
-Only this machine can connect, because the server listens on `127.0.0.1`. Web pages are
-refused too, unless they are served from localhost, so a website you visit can't reach
-your tools through the browser. `--port` picks another port. `--host 0.0.0.0` lets other
-machines connect, but molu has no authentication: only use it, for example in a container,
-if you trust everyone who can reach it.
+Only this machine can connect, because the server listens on `127.0.0.1`. Requests from web
+pages that aren't served from localhost are refused too, so a website you visit can't reach
+your tools through the browser. Your own pages on localhost can't call molu directly
+either, because it doesn't support CORS yet: call it from the page's backend instead.
+
+`--port` picks another port. `--host 0.0.0.0` lets other machines connect, but molu has no
+authentication: only use it, for example in a container, if you trust everyone who can
+reach it.
 
 > [!WARNING]
 > `--allow shell` lets the model run any command as you. Leave it out if you don't need it.
