@@ -325,6 +325,18 @@ def test_resource_templates_list_and_read():
     assert read["contents"][0]["text"] == "note todo"
 
 
+def test_resource_template_converts_variables():
+    @resource("book://{page}")
+    def page(page: int) -> str:
+        return f"{page + 1} comes next"
+
+    read = result(modern("resources/read", {"uri": "book://7"}))
+    assert read["contents"][0]["text"] == "8 comes next"
+
+    err, _ = error(modern("resources/read", {"uri": "book://x"}))
+    assert err["message"] == "Resource not found"
+
+
 def test_resource_not_found_depends_on_era():
     err, status = error(modern("resources/read", {"uri": "nope://x"}))
     assert (err["code"], err["data"], status) == (-32602, {"uri": "nope://x"}, 400)
@@ -376,3 +388,47 @@ def test_prompts_get_invalid_params(params):
 
     err, _ = error(legacy("prompts/get", params))
     assert err["code"] == -32602
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        ({"topic": "7"}, "('7', 3, False)"),
+        ({"topic": "a", "count": "5", "hard": "false"}, "('a', 5, False)"),
+        ({"topic": "a", "hard": "true"}, "('a', 3, True)"),
+    ],
+)
+def test_prompt_arguments_are_converted_to_their_types(arguments, expected):
+    @prompt
+    def quiz(topic: str, count: int = 3, hard: bool = False) -> str:
+        return repr((topic, count, hard))
+
+    got = result(modern("prompts/get", {"name": "quiz", "arguments": arguments}))
+    assert got["messages"][0]["content"]["text"] == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [("many", "count: invalid literal"), (5, "count: must be a string, not int")],
+)
+def test_prompt_argument_that_does_not_fit_is_named(value, reason):
+    @prompt
+    def quiz(count: int) -> str:
+        raise AssertionError("must not run")
+
+    params = {"name": "quiz", "arguments": {"count": value}}
+    err, status = error(modern("prompts/get", params))
+    assert err["code"] == -32602
+    assert err["message"].startswith(f"Invalid arguments: {reason}")
+    assert status == 400
+
+
+def test_wrong_message_role_is_an_error():
+    @prompt
+    def chat() -> list[Message]:
+        return [Message("system", "Be brief")]
+
+    err, status = error(modern("prompts/get", {"name": "chat"}))
+    assert err["code"] == -32603
+    assert "must be 'user' or 'assistant', not 'system'" in err["message"]
+    assert status == 500

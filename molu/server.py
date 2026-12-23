@@ -285,7 +285,8 @@ async def _prompts_get(request: Request) -> Json:
         raise McpError(INVALID_PARAMS, f"Unknown prompt: {name}")
     try:
         runner.check_arguments(entry.fn, arguments)
-    except TypeError as e:
+        arguments = entry.convert(arguments)
+    except (TypeError, ValueError) as e:
         raise McpError(INVALID_PARAMS, f"Invalid arguments: {e}") from None
 
     try:

@@ -18,6 +18,16 @@ class Message:
     role: Literal["user", "assistant"]
     text: str
 
+    def __post_init__(self) -> None:
+        _check_role(self.role)
+
+
+def _check_role(role: Any) -> None:
+    """Clients reject the whole prompt for any other role."""
+
+    if role not in ("user", "assistant"):
+        raise ValueError(f"message role must be 'user' or 'assistant', not {role!r}")
+
 
 def to_jsonable(value: Any) -> Any:
     """Best-effort conversion of common Python values into JSON-compatible data."""
@@ -93,6 +103,7 @@ def prompt_messages(value: Any) -> list[dict[str, Any]]:
             case Message(role=role, text=text):
                 messages.append({"role": role, "content": text_content(text)})
             case Mapping():
+                _check_role(item.get("role"))
                 messages.append(dict(item))
             case _:
                 raise TypeError(

@@ -1,7 +1,11 @@
 """No server, no network: these tests exercise the @tool, @resource and @prompt
 decorators and the registry's lookups in isolation."""
 
-from typing import Annotated, TypedDict
+import enum
+import uuid
+import datetime
+
+from typing import Any, Literal, Optional, Annotated, TypedDict
 from unittest import mock
 
 import pytest
@@ -337,6 +341,147 @@ def test_fixed_resource_with_parameters_raises():
             return env
 
 
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "shop::/config",
+        "shop:/config",
+        "shop:config",
+        "shop//config",
+        "config",
+        "",
+        "://config",
+        "1shop://config",
+        "my shop://config",
+        "shop://my config",
+        "shop://config\n",
+        "{scheme}://config",
+        "notes://{note-name}",
+        "notes://{name",
+        "notes://{name}/{}",
+    ],
+)
+def test_wrong_resource_uri_raises(uri):
+    with pytest.raises(ValueError, match="must look like"):
+        resource(uri)
+
+
+def test_resource_without_a_uri_raises():
+    with pytest.raises(TypeError, match="needs a URI"):
+
+        @resource
+        def app_config() -> str:
+            return ""
+
+
+@pytest.mark.parametrize(
+    "uri", ["notes://", "a+b.c-1://x", "file:///etc/hosts", "https://a.b/c?d=e#f"]
+)
+def test_unusual_resource_uris_are_fine(uri):
+    resource(uri)(lambda: "")
+    assert registry.find_resource(uri) is not None
+
+
+class Size(enum.Enum):
+    SMALL = "s"
+    TEN = 10
+
+
+ID = "12345678-1234-5678-1234-567812345678"
+
+
+@pytest.mark.parametrize(
+    ("hint", "text", "value"),
+    [
+        (str, "7", "7"),
+        (Any, "7", "7"),
+        (int, "7", 7),
+        (int, "-7", -7),
+        (float, "1.5", 1.5),
+        (bool, "true", True),
+        (bool, "false", False),
+        (datetime.date, "2026-12-24", datetime.date(2026, 12, 24)),
+        (datetime.time, "09:30", datetime.time(9, 30)),
+        (
+            datetime.datetime,
+            "2026-12-24T09:30:00%2B00:00",
+            datetime.datetime(2026, 12, 24, 9, 30, tzinfo=datetime.UTC),
+        ),
+        (uuid.UUID, ID, uuid.UUID(ID)),
+        (Literal["a", 1], "a", "a"),
+        (Literal["a", 1], "1", 1),
+        (Size, "s", Size.SMALL),
+        (Size, "10", Size.TEN),
+        (int | None, "7", 7),
+        (Optional[int], "7", 7),  # noqa: UP045
+        (Annotated[int, "a page"], "7", 7),
+        (Annotated[int | None, "a page"], "7", 7),
+    ],
+)
+def test_template_variable_is_converted_to_its_type(hint, text, value):
+    def fn(x):
+        return ""
+
+    fn.__annotations__["x"] = hint
+    resource("a://{x}")(fn)
+    _, params = registry.find_resource(f"a://{text}")
+    assert params == {"x": value}
+    assert type(params["x"]) is type(value)
+
+
+def test_template_variable_without_a_type_is_text():
+    resource("a://{x}")(lambda x: x)
+    assert registry.find_resource("a://7")[1] == {"x": "7"}
+
+
+@pytest.mark.parametrize(
+    ("hint", "text"),
+    [
+        (int, "x"),
+        (int, "1.5"),
+        (float, "nan"),
+        (float, "inf"),
+        (bool, "yes"),
+        (datetime.date, "tomorrow"),
+        (uuid.UUID, "7"),
+        (Literal["a"], "b"),
+        (Size, "SMALL"),
+        (int | None, "None"),
+    ],
+)
+def test_a_value_of_the_wrong_type_does_not_match(hint, text):
+    def fn(x):
+        return ""
+
+    fn.__annotations__["x"] = hint
+    resource("a://{x}")(fn)
+    assert registry.find_resource(f"a://{text}") is None
+
+
+def test_templates_can_differ_by_type_only():
+    @resource("notes://{number}")
+    def by_number(number: int) -> str:
+        return ""
+
+    @resource("notes://{name}")
+    def by_name(name: str) -> str:
+        return ""
+
+    assert registry.find_resource("notes://7")[0].fn is by_number
+    assert registry.find_resource("notes://todo")[0].fn is by_name
+
+
+@pytest.mark.parametrize("hint", [list[int], dict, bytes, int | str, None])
+def test_template_variable_of_another_type_raises(hint):
+    def fn(x):
+        return ""
+
+    fn.__annotations__["x"] = hint
+    with pytest.raises(TypeError, match=r"fn\(\): parameter 'x' arrives as text"):
+        resource("a://{x}")(fn)
+    assert registry.list_resource_templates() == []
+
+
 ### Prompts
 def test_prompt_arguments_from_signature():
     @prompt
@@ -378,3 +523,34 @@ def test_prompt_can_return_a_conversation():
     messages = registry.get_prompt("chat").to_messages(conversation())
     assert [m["role"] for m in messages] == ["user", "assistant"]
     assert messages[1]["content"] == {"type": "text", "text": "Hello!"}
+
+
+@pytest.mark.parametrize("hint", [list[str], dict, int | str])
+def test_prompt_argument_of_another_type_raises(hint):
+    def fn(x):
+        return ""
+
+    fn.__annotations__["x"] = hint
+    with pytest.raises(TypeError, match=r"fn\(\): parameter 'x' arrives as text"):
+        prompt(fn)
+    assert registry.list_prompts() == []
+
+
+@pytest.mark.parametrize("role", ["system", "User", "", None])
+def test_wrong_message_role_raises(role):
+    with pytest.raises(ValueError, match="must be 'user' or 'assistant'"):
+        Message(role, "Hi")
+
+
+@pytest.mark.parametrize("message", [{"role": "system"}, {}])
+def test_wrong_role_in_a_raw_message_raises(message):
+    prompt(name="raw")(lambda: "")
+    message = {**message, "content": {"type": "text", "text": "Hi"}}
+    with pytest.raises(ValueError, match="must be 'user' or 'assistant'"):
+        registry.get_prompt("raw").to_messages([message])
+
+
+def test_raw_messages_are_sent_as_they_are():
+    prompt(name="raw")(lambda: "")
+    message = {"role": "user", "content": {"type": "image", "data": "", "mimeType": ""}}
+    assert registry.get_prompt("raw").to_messages([message]) == [message]

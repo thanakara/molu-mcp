@@ -8,6 +8,7 @@ description and a `dict` is merged into the schema (e.g. `{"minimum": 0}`)."""
 import re
 import enum
 import json
+import math
 import uuid
 import types
 import typing
@@ -32,6 +33,7 @@ from typing import (
 from collections.abc import Mapping, Callable
 
 type JsonSchema = dict[str, Any]
+type Converter = Callable[[str], Any]
 
 _EMPTY = inspect.Parameter.empty
 
@@ -293,12 +295,7 @@ def path_parameters(fn: Callable[..., Any]) -> tuple[frozenset[str], frozenset[s
     paths, containers = set(), set()
     hints = get_type_hints(fn, include_extras=True)
     for name in inspect.signature(fn).parameters:
-        tp = _unwrap(hints.get(name, Any))
-        if get_origin(tp) in (Union, types.UnionType):
-            members = [_unwrap(arg) for arg in get_args(tp)]
-            members = [arg for arg in members if arg is not type(None)]
-            if len(members) == 1:
-                tp = members[0]
+        tp = _unwrap_optional(hints.get(name, Any))
         if tp is pathlib.Path:
             paths.add(name)
         elif _mentions_path(tp):
@@ -315,6 +312,18 @@ def _unwrap(tp: Any) -> Any:
 
     while get_origin(tp) is Annotated:
         tp = get_args(tp)[0]
+    return tp
+
+
+def _unwrap_optional(tp: Any) -> Any:
+    """The same, and `T | None` becomes T. Other unions stay as they are."""
+
+    tp = _unwrap(tp)
+    if get_origin(tp) in (Union, types.UnionType):
+        members = [_unwrap(arg) for arg in get_args(tp)]
+        members = [arg for arg in members if arg is not type(None)]
+        if len(members) == 1:
+            return members[0]
     return tp
 
 
@@ -338,3 +347,77 @@ def output_schema(fn: Callable[..., Any]) -> tuple[JsonSchema | None, bool]:
         "properties": {"result": schema},
         "required": ["result"],
     }, True
+
+
+### Strings
+def _finite_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):  # JSON has no nan or inf
+        raise ValueError(f"not a finite number: {value}")
+    return number
+
+
+def _one_of(choices: Mapping[str, Any]) -> Converter:
+    def convert(value: str) -> Any:
+        if value not in choices:
+            raise ValueError(f"not one of {', '.join(choices)}: {value}")
+        return choices[value]
+
+    return convert
+
+
+_FROM_STRING: dict[Any, Converter] = {
+    _EMPTY: str,
+    Any: str,
+    str: str,
+    int: int,
+    float: _finite_float,
+    bool: _one_of({"true": True, "false": False}),  # bool("false") is True
+    datetime.datetime: datetime.datetime.fromisoformat,
+    datetime.date: datetime.date.fromisoformat,
+    datetime.time: datetime.time.fromisoformat,
+    uuid.UUID: uuid.UUID,
+}
+
+
+def _converter(tp: Any) -> Converter | None:
+    tp = _unwrap_optional(tp)
+    if get_origin(tp) is Literal:
+        return _one_of({str(value): value for value in get_args(tp)})
+    if inspect.isclass(tp) and issubclass(tp, enum.Enum):
+        return _one_of({str(member.value): member for member in tp})
+    return _FROM_STRING.get(tp)
+
+
+def string_converters(fn: Callable[..., Any]) -> dict[str, Converter]:
+    """For each parameter of `fn`, a function that turns a string into the parameter's
+    type, or raises ValueError. Raises TypeError if there is none for a type."""
+
+    hints = get_type_hints(fn, include_extras=True)
+    converters = {}
+    for name in inspect.signature(fn).parameters:
+        converter = _converter(hints.get(name, Any))
+        if converter is None:
+            raise TypeError(
+                f"{fn.__name__}(): parameter {name!r} arrives as text, which can't be "
+                f"turned into {inspect.formatannotation(hints[name])}; use str, int, "
+                "float, bool, datetime, date, time, UUID, Literal or an Enum"
+            )
+        converters[name] = converter
+    return converters
+
+
+def convert_strings(
+    converters: Mapping[str, Converter], values: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Convert each value. Raises ValueError, naming the first one that doesn't fit."""
+
+    converted = {}
+    for name, value in values.items():
+        if not isinstance(value, str):
+            raise ValueError(f"{name}: must be a string, not {type(value).__name__}")
+        try:
+            converted[name] = converters[name](value)
+        except ValueError as e:
+            raise ValueError(f"{name}: {e}") from None
+    return converted

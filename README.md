@@ -217,12 +217,25 @@ def review(code: str, language: str = "python") -> list[Message]:
     return [Message("user", f"Review this {language} code:\n{code}")]
 ```
 
-A resource with `{variables}` in its URI is a template: each variable is passed to the
-function as an argument. `{name}` is always a single name: values with a slash or `..`
-don't match. `{+path}` accepts anything, including `../`, so check it before you open a
-file with it. Return `str` for text, `bytes` for binary data, or anything
-JSON-compatible. A prompt returns a `str`, a `Message` or a list of them. Any of these
-functions may be `async def`.
+A resource's URI must look like `scheme://...`. With `{variables}` in it, it is a
+template, and each variable is passed to the function as an argument:
+
+- `{name}` is always a single name: values with a slash or `..` don't match. `{+path}`
+  accepts anything, including `../`, so check it before you open a file with it.
+- Values are converted to the parameter's type: with `page: int`, `book://7` passes the
+  number 7, and `book://x` is not found. This works for `str`, `int`, `float`, `bool`,
+  dates and times, `UUID`, `Literal` and enums. With any other type, molu doesn't start.
+
+Return `str` for text, `bytes` for binary data, or anything JSON-compatible.
+
+A prompt returns a `str`, a `Message` or a list of them. A message's role is `"user"` or
+`"assistant"`; MCP has no others.
+
+A prompt's arguments are converted to their types too, and one that doesn't fit is an
+error. Clients don't see the types, so describe the argument in the docstring, for example
+as "a number from 1 to 10".
+
+Resource and prompt functions may be `async def`.
 
 ## Examples
 

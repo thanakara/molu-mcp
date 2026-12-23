@@ -21,7 +21,7 @@ from urllib.parse import unquote
 from collections.abc import Mapping, Callable, Iterable
 
 from molu import schema, content, permissions
-from molu.schema import JsonSchema
+from molu.schema import Converter, JsonSchema
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +103,20 @@ class ToolEntry:
 
 ### Resources
 _TEMPLATE_VAR = re.compile(r"\{(\+?)(\w+)\}")
+_URI = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s{}]*")
+
+
+def _check_uri(uri: Any) -> None:
+    """Refuse a URI that no client could read. `shop::/config` is a valid URI by the
+    letter, but always a typo; hence the `//`."""
+
+    if not isinstance(uri, str):
+        raise TypeError("@resource needs a URI, such as @resource('config://app')")
+    if not _URI.fullmatch(_TEMPLATE_VAR.sub("/", uri)):
+        raise ValueError(
+            f"resource URI {uri!r} must look like 'config://app' or "
+            "'notes://{name}', without spaces"
+        )
 
 
 def _default_mime_type(fn: Fn) -> str:
@@ -146,9 +160,11 @@ class ResourceTemplateEntry(ResourceEntry):
 
     `{name}` matches one path segment, also after decoding: `%2F` and `..` don't
     match. `{+name}` matches anything.
-    Each variable is passed to `fn` as a keyword argument of the same name."""
+    Each variable is converted to the type of the parameter of the same name and
+    passed to `fn`. A value that can't be converted doesn't match."""
 
     pattern: re.Pattern[str]
+    converters: Mapping[str, Converter]
 
     def to_mcp_dict(self) -> dict[str, Any]:
         return _base_dict(
@@ -159,7 +175,7 @@ class ResourceTemplateEntry(ResourceEntry):
             mimeType=self.mime_type,
         )
 
-    def match(self, uri: str) -> dict[str, str] | None:
+    def match(self, uri: str) -> dict[str, Any] | None:
         found = self.pattern.fullmatch(uri)
         if found is None:
             return None
@@ -167,7 +183,10 @@ class ResourceTemplateEntry(ResourceEntry):
         for reserved, name in _TEMPLATE_VAR.findall(self.uri):
             if not reserved and not _is_segment(variables[name]):
                 return None
-        return variables
+        try:
+            return schema.convert_strings(self.converters, variables)
+        except ValueError:
+            return None
 
 
 def _is_segment(value: str) -> bool:
@@ -202,6 +221,7 @@ class PromptEntry:
     fn: Fn
     description: str
     arguments: list[dict[str, Any]]
+    converters: Mapping[str, Converter]
     title: str | None = None
 
     def to_mcp_dict(self) -> dict[str, Any]:
@@ -211,6 +231,12 @@ class PromptEntry:
             description=self.description,
             arguments=self.arguments,
         )
+
+    def convert(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
+        """The arguments of a prompts/get request, converted to the parameters'
+        types. Raises ValueError for one that doesn't fit."""
+
+        return schema.convert_strings(self.converters, arguments)
 
     def to_messages(self, value: Any) -> list[dict[str, Any]]:
         """Build prompts/get `messages` from the function's return value."""
@@ -327,9 +353,11 @@ def resource[F: Fn](
     A plain URI (`config://app`) registers a fixed resource read by calling the
     function with no arguments. A URI template (`notes://{name}`) registers a
     resource template; its variables are passed to the function as keyword
-    arguments. Return `str` for text, `bytes` for binary, or any JSON-compatible
-    value (served as JSON). The MIME type is inferred from the return type
-    unless `mime_type` is given."""
+    arguments, converted to the parameters' types. Return `str` for text, `bytes`
+    for binary, or any JSON-compatible value (served as JSON). The MIME type is
+    inferred from the return type unless `mime_type` is given."""
+
+    _check_uri(uri)
 
     def register(fn: F) -> F:
         fields: dict[str, Any] = {
@@ -342,7 +370,10 @@ def resource[F: Fn](
         }
         if _TEMPLATE_VAR.search(uri):
             pattern = _compile_template(uri, fn)
-            entry = ResourceTemplateEntry(**fields, pattern=pattern)
+            converters = schema.string_converters(fn)
+            entry = ResourceTemplateEntry(
+                **fields, pattern=pattern, converters=converters
+            )
             _add(_STORE.templates, uri, entry, "resource template")
         else:
             if inspect.signature(fn).parameters:
@@ -375,17 +406,20 @@ def prompt[F: Fn](
 ) -> F | Callable[[F], F]:
     """Register a function as an MCP prompt. Use bare (`@prompt`) or with options.
 
-    Parameters become the prompt's arguments; clients always send them as
-    strings. Return a `str` (one user message), a `Message`, or a list of them."""
+    Parameters become the prompt's arguments. Clients always send them as strings
+    and don't see their types; molu converts them to the type hints.
+    Return a `str` (one user message), a `Message`, or a list of them."""
 
     def register(fn: F) -> F:
         prompt_name = fn.__name__ if name is None else name
+        converters = schema.string_converters(fn)
         entry = PromptEntry(
             name=prompt_name,
             fn=fn,
             title=title,
             description=_describe(fn, description),
             arguments=_prompt_arguments(fn),
+            converters=converters,
         )
         _add(_STORE.prompts, prompt_name, entry, "prompt")
         return fn
@@ -481,7 +515,7 @@ def list_resource_templates() -> list[ResourceTemplateEntry]:
     return list(_STORE.templates.values())
 
 
-def find_resource(uri: str) -> tuple[ResourceEntry, dict[str, str]] | None:
+def find_resource(uri: str) -> tuple[ResourceEntry, dict[str, Any]] | None:
     """Resolve a URI to its entry and template variables. Fixed URIs win over
     templates; templates are tried in registration order."""
 
