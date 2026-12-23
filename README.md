@@ -174,7 +174,8 @@ uv run molu --allow read=~/notes --allow read=./docs --allow write=./docs
 ```
 
 Relative folders start where the server runs, so use full paths in a client's
-configuration. Paths that leave the folder through `..` or a link are refused.
+configuration, or a [settings file](#settings-file). Paths that leave the folder through
+`..` or a link are refused.
 
 This works for your own tools too: type the parameter as `Path`. molu checks it before
 the tool runs, and refuses to start if a tool behind that permission has no such parameter.
@@ -193,6 +194,31 @@ def count_lines(file: Path) -> int:
 > molu in a container if you allow `shell` or use tools you didn't write.
 >
 > A tool without `needs` is always on, and so are resources and prompts.
+
+## Settings file
+
+Options you always use can go in a TOML file, for example `molu.toml` in your project:
+
+```toml
+plugins = "mcp"
+allow = ["shell", "read=./notes", "read=./docs"]
+```
+
+```bash
+uv run molu --settings ~/my-project/molu.toml
+```
+
+- Relative folders start at the settings file, wherever the server runs. In Windows paths,
+  write `/` instead of `\`.
+- `--plugins` and `--allow` on the command line replace what the file says. They don't add
+  to it.
+- A setting that doesn't exist or a wrong value stops the server.
+- molu never looks for the file by itself, so starting it in a folder you downloaded
+  doesn't run that folder's code.
+
+> [!WARNING]
+> Keep `write` away from the folders that hold your settings and plugins. A model that can
+> change them decides what the server does the next time it starts.
 
 ## Adding a resource or a prompt
 
@@ -299,6 +325,7 @@ model which one it is.
 | `cli`       | The `molu` command: options, then starts a transport                     |
 | `registry`  | `@tool`, `@resource`, `@prompt`; metadata and schemas from functions     |
 | `loader`    | Imports the built-in tools and every file in the plugins folder          |
+| `settings`  | Reads the settings file                                                  |
 | `schema`    | Type hints and docstrings to JSON Schema, and arguments to those types   |
 | `runner`    | Runs functions off the event loop, with a timeout                        |
 | `server`    | Transport-agnostic MCP protocol: parsed message in, reply out            |

@@ -86,6 +86,64 @@ def test_a_wrong_plugins_folder_stops_the_server(started, capsys, value, error):
     assert started == []
 
 
+### --settings
+@pytest.fixture
+def project(tmp_path):
+    (tmp_path / "mcp").mkdir()
+    (tmp_path / "other").mkdir()
+    (tmp_path / "molu.toml").write_text(
+        'plugins = "mcp"\nallow = ["shell", "read=."]\n'
+    )
+    return tmp_path.resolve()
+
+
+@pytest.mark.parametrize(
+    ("argv", "plugins", "allow"),
+    [
+        ([], "mcp", ["shell", "read={project}"]),
+        (["--plugins", "{project}/other"], "other", ["shell", "read={project}"]),
+        (["--allow", "write"], "mcp", ["write"]),
+    ],
+)
+def test_options_replace_the_settings(started, project, argv, plugins, allow):
+    argv = [arg.format(project=project) for arg in argv]
+    argv += ["--settings", str(project / "molu.toml")]
+    allow = [spec.format(project=project) for spec in allow]
+
+    cli.main(argv)
+    cli.main(["--stdio", *argv])
+    folder = project / plugins
+    assert started == [folder, allow, ("127.0.0.1", 8000), ("stdio", folder, allow)]
+
+
+def test_settings_in_the_home_folder(started, project, monkeypatch):
+    monkeypatch.setenv("HOME", str(project))
+    monkeypatch.setenv("USERPROFILE", str(project))
+    cli.main(["--stdio", "--settings", "~/molu.toml"])
+    assert started == [("stdio", project / "mcp", ["shell", f"read={project}"])]
+
+
+def test_an_empty_settings_file_changes_nothing(started, tmp_path):
+    (tmp_path / "molu.toml").write_text("")
+    cli.main(["--stdio", "--settings", str(tmp_path / "molu.toml")])
+    assert started == [("stdio", loader.PLUGINS, [])]
+
+
+def test_settings_are_not_read_unless_named(started, project, monkeypatch):
+    monkeypatch.chdir(project)
+    cli.main(["--stdio"])
+    assert started == [("stdio", loader.PLUGINS, [])]
+
+
+def test_wrong_settings_stop_the_server(started, tmp_path, capsys):
+    file = tmp_path / "molu.toml"
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["--settings", str(file)])
+    assert stopped.value.code == 2
+    assert f"{file}: no such file" in capsys.readouterr().err
+    assert started == []
+
+
 @pytest.mark.parametrize("option", [["--host", "localhost"], ["--port", "0"]])
 def test_stdio_has_no_address(started, capsys, option):
     with pytest.raises(SystemExit) as stopped:

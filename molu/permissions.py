@@ -1,4 +1,5 @@
-"""What `--allow` grants: a permission, optionally limited to folders.
+"""What `--allow`, or `allow` in the settings file, grants: a permission, optionally
+limited to folders.
 
     shell            the permission, without limits
     read=./notes     the permission, for files in this folder only; repeatable
@@ -25,7 +26,7 @@ def _parse_folder(spec: str, folder: str) -> Path:
         path = Path(folder).expanduser().resolve(strict=True)
     except (OSError, RuntimeError, ValueError):
         # not refused earlier: a folder's name may contain a comma
-        hint = "; repeat --allow for each folder or permission" if "," in folder else ""
+        hint = "; give each folder or permission separately" if "," in folder else ""
         raise InvalidPermissionError(f"{spec}: no such folder{hint}") from None
     if not path.is_dir():
         raise InvalidPermissionError(f"{spec}: not a folder")
@@ -41,8 +42,8 @@ def parse(specs: Iterable[str]) -> dict[str, Folders]:
         name, has_limit, folder = spec.partition("=")
         if "," in name:
             raise InvalidPermissionError(
-                f"{spec}: name one permission at a time and repeat --allow, "
-                "such as --allow shell --allow read=./notes"
+                f"{spec}: name one permission at a time, as in --allow shell "
+                '--allow read, or allow = ["shell", "read"] in a settings file'
             )
         if has_limit:
             limited.setdefault(name, []).append(_parse_folder(spec, folder))

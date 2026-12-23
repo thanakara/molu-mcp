@@ -114,7 +114,7 @@ def test_permissions_joined_by_a_comma(tools, spec):
     with pytest.raises(permissions.InvalidPermissionError) as refused:
         registry.allow([spec])
     assert str(refused.value).startswith(f"{spec}: name one permission at a time")
-    assert "repeat --allow" in str(refused.value)
+    assert "--allow shell --allow read" in str(refused.value)
     assert names() == ["plain"]
 
 
@@ -330,8 +330,8 @@ class Options(TypedDict):
     [
         (["read="], "read= names no folder"),
         (["read=missing"], "read=missing: no such folder$"),
-        (["read=public,gone"], "read=public,gone: no such folder; repeat --allow"),
-        (["read=public,write"], "read=public,write: no such folder; repeat --allow"),
+        (["read=public,gone"], "read=public,gone: no such folder; give each"),
+        (["read=public,write"], "read=public,write: no such folder; give each"),
         (["read,write=missing"], "read,write=missing: name one permission at a time"),
         (["read=public/a.txt"], "read=public/a.txt: not a folder"),
         (["read", "read=public"], "read is allowed both with and without"),
