@@ -14,8 +14,8 @@
 
 ---
 
-Clone it, drop your own tools, resources and prompts into `plugins/`, and serve them on
-localhost.
+Write your own tools, resources and prompts as plain Python functions, and serve them on
+localhost: from a project you already have, or from a clone of this repository.
 
 molu speaks MCP `2026-07-28` and, for clients that still open with `initialize`, the
 older versions back to `2024-11-05`. It picks the protocol per request and keeps no
@@ -26,20 +26,68 @@ It serves over **stdio**, where the client starts molu itself, and over
 
 ## Quickstart
 
+You need [uv](https://docs.astral.sh/uv/) and Python 3.12 or newer.
+
+### In your own project
+
+Add molu to the project:
+
 ```bash
-uv sync
+uv add git+https://github.com/thanakara/molu-mcp --tag v0.4.0
 ```
+
+Make a folder for your plugins, for example `mcp/`, with a first tool in `mcp/hello.py`:
+
+```python
+from molu import tool
+
+
+@tool
+def hello(name: str) -> str:
+    """Say hello to someone."""
+    return f"Hello, {name}!"
+```
+
+Name the folder in a [settings file](#settings-file), `molu.toml`:
+
+```toml
+plugins = "mcp"
+```
+
+Then start the server:
+
+```bash
+uv run molu --settings molu.toml
+```
+
+Your plugins can import the project's own packages. Commit `mcp/` and `molu.toml` with the
+project; `uv sync` gives everyone the same version of molu. To upgrade, run `uv add` again
+with a newer tag.
+
+### As its own server
+
+If your tools don't belong to a project, clone molu and put them in its `plugins/` folder:
+
+```bash
+git clone https://github.com/thanakara/molu-mcp
+cd molu-mcp
+uv run molu
+```
+
+[`plugins/example.py`](plugins/example.py) has a tool, a resource and a prompt to start
+from; delete it when you no longer need it.
+
+## Connecting a client
 
 ### stdio
 
 Tell your MCP client how to start molu. For Claude Code:
 
 ```bash
-claude mcp add molu -- uv run --directory /path/to/molu-mcp molu --stdio --allow shell
+claude mcp add molu -- uv run --directory /path/to/my-project molu --stdio --settings molu.toml
 ```
 
-The built-in tools are off until you allow them. `--allow shell` turns on the `shell`
-tool; see [Permissions](#permissions) for the others.
+For a clone, use its folder and leave out `--settings molu.toml`.
 
 Other clients take the same command in their JSON configuration:
 
@@ -49,8 +97,8 @@ Other clients take the same command in their JSON configuration:
     "molu": {
       "command": "uv",
       "args": [
-        "run", "--directory", "/path/to/molu-mcp",
-        "molu", "--stdio", "--allow", "shell"
+        "run", "--directory", "/path/to/my-project",
+        "molu", "--stdio", "--settings", "molu.toml"
       ]
     }
   }
@@ -62,8 +110,10 @@ print also goes to stderr, never into the protocol.
 
 ### Streamable HTTP
 
+Without `--stdio`, molu serves HTTP:
+
 ```bash
-uv run molu --allow shell
+uv run molu --settings molu.toml
 ```
 
 Then connect with the [MCP Inspector](https://github.com/modelcontextprotocol/inspector):
@@ -82,12 +132,9 @@ either, because it doesn't support CORS yet: call it from the page's backend ins
 authentication: only use it, for example in a container, if you trust everyone who can
 reach it.
 
-> [!WARNING]
-> `--allow shell` lets the model run any command as you. Leave it out if you don't need it.
-
 ## Adding a tool
 
-Create a `.py` file in `plugins/` and decorate a function. For example, `plugins/dice.py`:
+Create a `.py` file in your plugins folder and decorate a function. For example, `dice.py`:
 
 ```python
 import random
@@ -106,28 +153,27 @@ def roll(sides: int, count: int = 1) -> list[int]:
     return [random.randint(1, sides) for _ in range(count)]
 ```
 
-Restart the server and the tool is there. [`plugins/example.py`](plugins/example.py) has a
-tool, a resource and a prompt to start from; delete it when you no longer need it.
+Restart the server and the tool is there.
 
-- Every `.py` file directly in `plugins/` is loaded at startup, in order of name.
+- Every `.py` file directly in the plugins folder is loaded at startup, in order of name.
 - Files that start with `_` are not loaded. Share code through them:
-  `from plugins._helpers import ...`. Subfolders are not loaded either, only imported.
+  `from plugins._helpers import ...`, whatever the folder itself is called. Subfolders are
+  not loaded either, only imported.
 - If a file fails to load, the server doesn't start and shows the error.
 - Add the packages your plugins use with `uv add`.
 
-### Keeping plugins in your own project
+### Choosing the plugins folder
 
-`--plugins` loads another folder instead of `plugins/`, so your tools can live, and be
-committed, with the project they belong to:
+molu loads the folder that `plugins` names in the [settings file](#settings-file), or that
+you name on the command line:
 
 ```bash
 uv run molu --plugins ~/my-project/mcp
 ```
 
-The folder can have any name; inside it, shared code is still imported with
-`from plugins._helpers import ...`. If it doesn't exist, the server doesn't start. A
-relative folder starts where the server runs, so use a full path in a client's
-configuration.
+It replaces the `plugins/` folder of a clone. If it doesn't exist, the server doesn't
+start. After `--plugins`, a relative folder starts where the server runs; in the settings
+file, it starts at the file.
 
 ### How a tool is described
 
@@ -164,7 +210,8 @@ clients can neither see it nor call it. Repeat `--allow` for more than one:
 uv run molu --allow database --allow read
 ```
 
-Any lowercase name works. At startup, the log lists every tool, on or off, and your
+Any lowercase name works. The [built-in tools](#built-in-tools) are off too until you allow
+what they need. At startup, the log lists every tool, on or off, and your
 resources and prompts.
 
 ### Folders
@@ -225,7 +272,7 @@ uv run molu --settings ~/my-project/molu.toml
 
 ## Adding a resource or a prompt
 
-These go in `plugins/` too, in the same file as your tools or in their own:
+These go in the plugins folder too, in the same file as your tools or in their own:
 
 ```python
 from pathlib import Path
@@ -285,6 +332,11 @@ as "a number from 1 to 10".
 
 Resource and prompt functions may be `async def`.
 
+> [!NOTE]
+> Not every client shows resources and prompts to the model. Some agent frameworks, such as
+> LangChain's MCP adapter, only pass on tools. If the model has to reach something by
+> itself, offer it as a tool as well.
+
 ## Examples
 
 What's in `plugins/` is live; `examples/` is there to copy from. Each file says how to run
@@ -297,6 +349,8 @@ it.
 | [`examples/plugins/weather.py`](examples/plugins/weather.py)           | An async tool that calls an API, a timeout, structured output      |
 | [`examples/clients/http_client.py`](examples/clients/http_client.py)   | MCP `2026-07-28` over HTTP, without an SDK                         |
 | [`examples/clients/stdio_client.py`](examples/clients/stdio_client.py) | The same over stdio, starting molu itself                          |
+
+In a clone:
 
 ```bash
 cp examples/plugins/weather.py plugins/
@@ -316,6 +370,9 @@ These live in `molu/tools/` and are off until you allow what they need:
 
 `shell` runs commands in `cmd.exe` on Windows and in `/bin/sh` elsewhere, and tells the
 model which one it is.
+
+> [!WARNING]
+> `--allow shell` lets the model run any command as you. Leave it out if you don't need it.
 
 ## Architecture
 
