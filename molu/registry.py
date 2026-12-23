@@ -453,7 +453,7 @@ def allow(specs: Iterable[str]) -> None:
         if entry.needs and grants.get(entry.needs) is not None:
             _check_can_limit(entry)
     _STORE.allowed = grants
-    _log_tools()
+    _log_entries()
 
 
 def _check_can_limit(entry: ToolEntry) -> None:
@@ -489,8 +489,9 @@ def _is_allowed(entry: ToolEntry) -> bool:
     return entry.needs is None or entry.needs in _STORE.allowed
 
 
-def _log_tools() -> None:
-    """Say which tools are on, so that a missing `needs` gets noticed."""
+def _log_entries() -> None:
+    """Say what clients can use, and which tools are off, so that a missing plugin or
+    `needs` gets noticed."""
 
     for entry in _STORE.tools.values():
         if entry.needs is None:
@@ -501,6 +502,10 @@ def _log_tools() -> None:
             logger.info("tool on:  %s (needs %s%s)", entry.name, entry.needs, limit)
         else:
             logger.info("tool off: %s (needs %s)", entry.name, entry.needs)
+    for uri in (*_STORE.resources, *_STORE.templates):
+        logger.info("resource: %s", uri)
+    for name in _STORE.prompts:
+        logger.info("prompt:   %s", name)
 
 
 ### Lookups

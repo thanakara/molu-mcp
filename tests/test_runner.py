@@ -16,6 +16,8 @@ from molu.tools.shell import shell
 # asyncio needs a loopback socket pair on Windows; nothing else is allowed
 pytestmark = [pytest.mark.enable_socket, pytest.mark.allow_hosts(["127.0.0.1"])]
 
+SHELL = registry._STORE.tools["shell"]  # as clients see it, see clean_registry
+
 
 @pytest.fixture(autouse=True)
 def clean_registry(monkeypatch):
@@ -100,6 +102,16 @@ def test_shell_output_and_errors():
     assert run("shell", command=python(code)) == "a\nb"
     with pytest.raises(runner.ToolError, match=r"exited with code 3\noops"):
         run("shell", command=python(code + "; sys.exit(3)"))
+
+
+def test_shell_says_which_shell_it_is():
+    shell_tool()
+    if sys.platform == "win32":
+        name, ask = "cmd.exe", "echo %CMDCMDLINE%"
+    else:
+        name, ask = "/bin/sh", "echo $0"
+    assert name in run("shell", command=ask).lower()
+    assert f"Run a command in {name}" in SHELL.to_mcp_dict()["description"]
 
 
 def test_shell_reads_no_input():

@@ -24,7 +24,9 @@ def _parse_folder(spec: str, folder: str) -> Path:
     try:
         path = Path(folder).expanduser().resolve(strict=True)
     except (OSError, RuntimeError, ValueError):
-        raise InvalidPermissionError(f"{spec}: no such folder") from None
+        # not refused earlier: a folder's name may contain a comma
+        hint = "; repeat --allow for each folder or permission" if "," in folder else ""
+        raise InvalidPermissionError(f"{spec}: no such folder{hint}") from None
     if not path.is_dir():
         raise InvalidPermissionError(f"{spec}: not a folder")
     return path
@@ -37,6 +39,11 @@ def parse(specs: Iterable[str]) -> dict[str, Folders]:
     limited: dict[str, list[Path]] = {}
     for spec in specs:
         name, has_limit, folder = spec.partition("=")
+        if "," in name:
+            raise InvalidPermissionError(
+                f"{spec}: name one permission at a time and repeat --allow, "
+                "such as --allow shell --allow read=./notes"
+            )
         if has_limit:
             limited.setdefault(name, []).append(_parse_folder(spec, folder))
         else:

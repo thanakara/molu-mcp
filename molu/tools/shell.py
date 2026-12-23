@@ -11,13 +11,18 @@ import anyio.to_thread
 
 from molu import tool
 
+# The one asyncio.create_subprocess_shell() uses. The model has to know: `cat` and
+# `ls` don't exist in cmd.exe.
+_SHELL = "cmd.exe on Windows" if sys.platform == "win32" else "/bin/sh"
+
 
 @tool(
+    description=f"Run a command in {_SHELL} and return its standard output.",
     needs="shell",
     annotations={"destructiveHint": True, "openWorldHint": True},
 )
 async def shell(command: str) -> str:
-    """Run a shell command and return its standard output.
+    """Run a command in the system's shell and return its standard output.
 
     Args:
         command: The shell command to run

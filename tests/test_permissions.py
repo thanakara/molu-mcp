@@ -14,7 +14,7 @@ import pytest
 
 import molu.tools  # noqa: F401 — trigger @tool
 
-from molu import tool, server, registry, permissions
+from molu import tool, prompt, server, registry, resource, permissions
 
 # asyncio.run() needs a loopback socket pair on Windows; nothing else is allowed
 pytestmark = [pytest.mark.enable_socket, pytest.mark.allow_hosts(["127.0.0.1"])]
@@ -109,7 +109,25 @@ def test_needs_must_be_a_plain_name(tools, needs):
         tool(needs=needs)(odd)
 
 
-def test_startup_log_shows_every_tool(tools, caplog):
+@pytest.mark.parametrize("spec", ["shell,data-base_2", "shell, x", "shell,read=.", ","])
+def test_permissions_joined_by_a_comma(tools, spec):
+    with pytest.raises(permissions.InvalidPermissionError) as refused:
+        registry.allow([spec])
+    assert str(refused.value).startswith(f"{spec}: name one permission at a time")
+    assert "repeat --allow" in str(refused.value)
+    assert names() == ["plain"]
+
+
+def test_startup_log_shows_everything(tools, caplog):
+    @prompt
+    def play() -> str: ...
+
+    @resource("notes://{name}")
+    def note(name: str) -> str: ...
+
+    @resource("config://app")
+    def config() -> str: ...
+
     with caplog.at_level(logging.INFO):
         registry.allow(["shell"])
 
@@ -117,6 +135,9 @@ def test_startup_log_shows_every_tool(tools, caplog):
         "tool on:  plain (declares no needs)",
         "tool on:  danger (needs shell)",
         "tool off: query (needs data-base_2)",
+        "resource: config://app",
+        "resource: notes://{name}",
+        "prompt:   play",
     ]
 
 
@@ -259,6 +280,13 @@ def test_an_allowed_folder_may_itself_be_a_link(notes):
     )
 
 
+def test_an_allowed_folder_may_have_a_comma_in_its_name(notes):
+    (notes / "a,b").mkdir()
+    registry.allow(["read=a,b", "write=a,b"])
+    assert not outcome(call("writefile", path="a,b/c.txt", content="c"))[0]
+    assert outcome(call("readfile", path="a,b/c.txt")) == (False, "c")
+
+
 def test_home_folder_is_expanded(notes, monkeypatch):
     monkeypatch.setenv("HOME", str(notes))
     monkeypatch.setenv("USERPROFILE", str(notes))
@@ -301,7 +329,10 @@ class Options(TypedDict):
     ("specs", "message"),
     [
         (["read="], "read= names no folder"),
-        (["read=missing"], "read=missing: no such folder"),
+        (["read=missing"], "read=missing: no such folder$"),
+        (["read=public,gone"], "read=public,gone: no such folder; repeat --allow"),
+        (["read=public,write"], "read=public,write: no such folder; repeat --allow"),
+        (["read,write=missing"], "read,write=missing: name one permission at a time"),
         (["read=public/a.txt"], "read=public/a.txt: not a folder"),
         (["read", "read=public"], "read is allowed both with and without"),
         (["raed=public"], "unknown permission: raed"),

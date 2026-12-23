@@ -161,7 +161,8 @@ clients can neither see it nor call it. Repeat `--allow` for more than one:
 uv run molu --allow database --allow read
 ```
 
-Any lowercase name works. The log lists every tool at startup, on or off.
+Any lowercase name works. At startup, the log lists every tool, on or off, and your
+resources and prompts.
 
 ### Folders
 
@@ -283,6 +284,9 @@ These live in `molu/tools/` and are off until you allow what they need:
 | `fetch`     | Fetch a URL           | `network` |
 | `readfile`  | Read a file from disk | `read`    |
 | `writefile` | Write a file to disk  | `write`   |
+
+`shell` runs commands in `cmd.exe` on Windows and in `/bin/sh` elsewhere, and tells the
+model which one it is.
 
 ## Architecture
 
