@@ -10,7 +10,7 @@ from unittest import mock
 
 import pytest
 
-from molu import Message, tool, prompt, registry, resource
+from molu import Message, Attachment, tool, prompt, registry, resource
 
 
 @pytest.fixture(autouse=True)
@@ -537,9 +537,10 @@ def test_prompt_argument_of_another_type_raises(hint):
 
 
 @pytest.mark.parametrize("role", ["system", "User", "", None])
-def test_wrong_message_role_raises(role):
+@pytest.mark.parametrize("kind", [Message, Attachment])
+def test_wrong_message_role_raises(kind, role):
     with pytest.raises(ValueError, match="must be 'user' or 'assistant'"):
-        Message(role, "Hi")
+        kind(role, "a://b")
 
 
 @pytest.mark.parametrize("message", [{"role": "system"}, {}])
@@ -553,4 +554,6 @@ def test_wrong_role_in_a_raw_message_raises(message):
 def test_raw_messages_are_sent_as_they_are():
     prompt(name="raw")(lambda: "")
     message = {"role": "user", "content": {"type": "image", "data": "", "mimeType": ""}}
-    assert registry.get_prompt("raw").to_messages([message]) == [message]
+    entry = registry.get_prompt("raw")
+    assert entry.to_messages([message]) == [message]
+    assert entry.to_messages(message) == [message]

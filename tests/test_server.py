@@ -9,7 +9,16 @@ from typing import Any
 
 import pytest
 
-from molu import Message, tool, prompt, server, registry, resource, __version__
+from molu import (
+    Message,
+    Attachment,
+    tool,
+    prompt,
+    server,
+    registry,
+    resource,
+    __version__,
+)
 
 MODERN = "2026-07-28"
 
@@ -453,3 +462,76 @@ def test_wrong_message_role_is_an_error():
     assert err["code"] == -32603
     assert "must be 'user' or 'assistant', not 'system'" in err["message"]
     assert status == 500
+
+
+def attach(*uris):
+    """The answer to a prompt that attaches these resources."""
+
+    @resource("notes://{name}")
+    async def note(name: str) -> str:
+        if name == "lost":
+            raise FileNotFoundError("no such note")
+        return f"note {name}"
+
+    @resource("data://logo", mime_type="image/png")
+    def logo() -> bytes:
+        return b"\x89PNG"
+
+    @prompt
+    def show() -> list[Message | Attachment]:
+        return [Message("user", "Look:"), *(Attachment("user", uri) for uri in uris)]
+
+    return modern("prompts/get", {"name": "show"})
+
+
+def test_attachments_hold_the_contents_of_resources():
+    text, *attached = result(attach("notes://todo", "data://logo"))["messages"]
+
+    assert text == {"role": "user", "content": {"type": "text", "text": "Look:"}}
+    contents = [
+        {"uri": "notes://todo", "mimeType": "text/plain", "text": "note todo"},
+        {"uri": "data://logo", "mimeType": "image/png", "blob": "iVBORw=="},
+    ]
+    assert attached == [
+        {"role": "user", "content": {"type": "resource", "resource": c}}
+        for c in contents
+    ]
+    for c in contents:  # the same as reading them
+        read = result(modern("resources/read", {"uri": c["uri"]}))
+        assert read["contents"] == [c]
+
+
+def test_attachment_uri_may_have_spaces():
+    _, attached = result(attach("notes://plan b"))["messages"]
+    contents = attached["content"]["resource"]
+    assert (contents["uri"], contents["text"]) == ("notes://plan%20b", "note plan b")
+
+
+def test_a_prompt_can_be_one_attachment():
+    @resource("config://app")
+    def app_config() -> dict[str, str]:
+        return {"env": "dev"}
+
+    @prompt
+    def config() -> Attachment:
+        return Attachment("assistant", "config://app")
+
+    [message] = result(modern("prompts/get", {"name": "config"}))["messages"]
+    assert message["role"] == "assistant"
+    assert message["content"]["resource"]["text"] == '{"env": "dev"}'
+
+
+@pytest.mark.parametrize(
+    ("uri", "message"),
+    [
+        ("nope://x", "AttachmentError: no resource has the URI nope://x"),
+        ("notes://a/b", "AttachmentError: no resource has the URI notes://a/b"),
+        (
+            "notes://lost",
+            "AttachmentError: notes://lost: FileNotFoundError: no such note",
+        ),
+    ],
+)
+def test_attachment_that_cannot_be_read_is_an_error(uri, message):
+    err, status = error(attach("notes://todo", uri))
+    assert (err["code"], err["message"], status) == (-32603, message, 500)

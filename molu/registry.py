@@ -417,7 +417,8 @@ def prompt[F: Fn](
 
     Parameters become the prompt's arguments. Clients always send them as strings
     and don't see their types; molu converts them to the type hints.
-    Return a `str` (one user message), a `Message`, or a list of them."""
+    Return a `str` (one user message), a `Message`, an `Attachment` (one of your
+    resources), or a list of them."""
 
     def register(fn: F) -> F:
         prompt_name = fn.__name__ if name is None else name

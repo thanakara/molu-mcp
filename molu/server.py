@@ -254,26 +254,45 @@ async def _resource_templates_list(request: Request) -> Json:
     return _page("resourceTemplates", templates, request.params)
 
 
-async def _resources_read(request: Request) -> Json:
-    uri = _string_param(request.params, "uri")
+async def _read(uri: str) -> list[Json] | None:
+    """The contents of a resource, or None if there is none with this URI."""
 
     found = registry.find_resource(uri)
     if found is None:
-        code = INVALID_PARAMS if request.modern else LEGACY_RESOURCE_NOT_FOUND
-        raise McpError(code, "Resource not found", {"uri": uri})
-
+        return None
     entry, variables = found
+    return entry.to_contents(uri, await runner.call(entry.fn, variables))
+
+
+async def _resources_read(request: Request) -> Json:
+    uri = _string_param(request.params, "uri")
     try:
-        value = await runner.call(entry.fn, variables)
+        contents = await _read(uri)
     except Exception as e:
         logger.exception("resource %s failed", uri)
         raise McpError(INTERNAL_ERROR, runner.describe_error(e)) from e
-    return {"contents": entry.to_contents(uri, value)}
+
+    if contents is None:
+        code = INVALID_PARAMS if request.modern else LEGACY_RESOURCE_NOT_FOUND
+        raise McpError(code, "Resource not found", {"uri": uri})
+    return {"contents": contents}
 
 
 async def _prompts_list(request: Request) -> Json:
     prompts = [entry.to_mcp_dict() for entry in registry.list_prompts()]
     return _page("prompts", prompts, request.params)
+
+
+async def _attach(attachment: content.Attachment) -> Json:
+    # f"notes://{name}" easily gets a space, which a URI can't have
+    uri = attachment.uri.replace(" ", "%20")
+    try:
+        contents = await _read(uri)
+    except Exception as e:
+        raise content.AttachmentError(f"{uri}: {runner.describe_error(e)}") from e
+    if contents is None:
+        raise content.AttachmentError(f"no resource has the URI {uri}")
+    return attachment.to_message(contents[0])
 
 
 async def _prompts_get(request: Request) -> Json:
@@ -291,7 +310,12 @@ async def _prompts_get(request: Request) -> Json:
 
     try:
         value = await runner.call(entry.fn, arguments)
-        messages = entry.to_messages(value)
+        messages = entry.to_messages(
+            [
+                await _attach(item) if isinstance(item, content.Attachment) else item
+                for item in content.prompt_items(value)
+            ]
+        )
     except Exception as e:
         logger.exception("prompt %s failed", name)
         raise McpError(INTERNAL_ERROR, runner.describe_error(e)) from e

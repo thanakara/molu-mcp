@@ -22,6 +22,31 @@ class Message:
         _check_role(self.role)
 
 
+@dataclasses.dataclass(frozen=True)
+class Attachment:
+    """A prompt message that holds one of this server's resources, named by its URI:
+    `Attachment("user", "notes://todo")`. molu reads the resource and sends its
+    contents along, as text or binary data."""
+
+    role: Literal["user", "assistant"]
+    uri: str
+
+    def __post_init__(self) -> None:
+        _check_role(self.role)
+
+    def to_message(self, contents: dict[str, Any]) -> dict[str, Any]:
+        """The MCP message, given the resource's `resources/read` contents."""
+
+        return {
+            "role": self.role,
+            "content": {"type": "resource", "resource": contents},
+        }
+
+
+class AttachmentError(Exception):
+    """An `Attachment` that can't be read."""
+
+
 def _check_role(role: Any) -> None:
     """Clients reject the whole prompt for any other role."""
 
@@ -84,19 +109,24 @@ def resource_contents(uri: str, value: Any, mime_type: str) -> dict[str, Any]:
     return {"uri": uri, "mimeType": mime_type, "text": text}
 
 
+def prompt_items(value: Any) -> list[Any]:
+    """A `@prompt` return value as a list, also if it is a single message."""
+
+    if isinstance(value, str | Message | Attachment | Mapping):
+        return [value]
+    if not isinstance(value, Iterable):
+        raise TypeError(f"prompt returned unsupported type {type(value).__name__}")
+    return list(value)
+
+
 def prompt_messages(value: Any) -> list[dict[str, Any]]:
     """Normalise a `@prompt` return value into MCP `PromptMessage` dicts.
 
-    Accepts a `str`, a `Message`, or an iterable of `str`, `Message` or raw
-    MCP message dicts (for image, audio or resource content)."""
-
-    if isinstance(value, str | Message):
-        value = [value]
-    if not isinstance(value, Iterable):
-        raise TypeError(f"prompt returned unsupported type {type(value).__name__}")
+    Accepts one or more of `str`, `Message` and raw MCP message dicts (for image or
+    audio content). The server turns each `Attachment` into such a dict first."""
 
     messages: list[dict[str, Any]] = []
-    for item in value:
+    for item in prompt_items(value):
         match item:
             case str():
                 messages.append({"role": "user", "content": text_content(item)})

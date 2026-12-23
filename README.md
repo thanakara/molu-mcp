@@ -233,7 +233,21 @@ template, and each variable is passed to the function as an argument:
 Return `str` for text, `bytes` for binary data, or anything JSON-compatible.
 
 A prompt returns a `str`, a `Message` or a list of them. A message's role is `"user"` or
-`"assistant"`; MCP has no others.
+`"assistant"`; MCP has no others. To send one of your resources along, add an `Attachment`
+with its URI, and molu puts in the contents:
+
+```python
+from molu import Attachment, Message, prompt
+
+
+@prompt
+def summarize(name: str) -> list[Message | Attachment]:
+    """Summarize a note."""
+    return [
+        Message("user", "Summarize this note in one sentence."),
+        Attachment("user", f"notes://{name}"),
+    ]
+```
 
 A prompt's arguments are converted to their types too, and one that doesn't fit is an
 error. Clients don't see the types, so describe the argument in the docstring, for example
